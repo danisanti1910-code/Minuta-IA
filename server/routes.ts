@@ -1,16 +1,260 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
+import OpenAI from "openai";
+import ExcelJS from "exceljs";
+import multer from "multer";
+import * as pdfParse from "pdf-parse";
+import { insertProjectSchema, insertMeetingMinutesSchema, processTranscriptRequestSchema } from "@shared/schema";
+import { fromZodError } from "zod-validation-error";
+
+const openai = new OpenAI({
+  apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY,
+  baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
+});
+
+const upload = multer({ storage: multer.memoryStorage() });
 
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
-  // put application routes here
-  // prefix all routes with /api
+  
+  app.get("/api/projects", async (req, res) => {
+    try {
+      const projects = await storage.getAllProjects();
+      res.json(projects);
+    } catch (error) {
+      console.error("Error fetching projects:", error);
+      res.status(500).json({ error: "Failed to fetch projects" });
+    }
+  });
 
-  // use storage to perform CRUD operations on the storage interface
-  // e.g. storage.insertUser(user) or storage.getUserByUsername(username)
+  app.post("/api/projects", async (req, res) => {
+    try {
+      const parsed = insertProjectSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: fromZodError(parsed.error).message });
+      }
+      const project = await storage.createProject(parsed.data);
+      res.status(201).json(project);
+    } catch (error) {
+      console.error("Error creating project:", error);
+      res.status(500).json({ error: "Failed to create project" });
+    }
+  });
+
+  app.post("/api/parse-pdf", upload.single("file"), async (req, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: "No file uploaded" });
+      }
+      
+      const pdf = (pdfParse as any).default || pdfParse;
+      const data = await pdf(req.file.buffer);
+      res.json({ text: data.text });
+    } catch (error) {
+      console.error("Error parsing PDF:", error);
+      res.status(500).json({ error: "Failed to parse PDF" });
+    }
+  });
+
+  app.post("/api/process-transcript", async (req, res) => {
+    try {
+      const parsed = processTranscriptRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: fromZodError(parsed.error).message });
+      }
+      const { transcript, fileName } = parsed.data;
+
+      const systemPrompt = `Eres un asistente experto en procesar transcripciones y resumenes de reuniones para generar minutas estructuradas.
+
+Analiza el texto proporcionado y extrae la siguiente informacion en formato JSON:
+- title: Un titulo conciso y descriptivo para la reunion (maximo 100 caracteres)
+- meetingDate: La fecha de la reunion en formato ISO (YYYY-MM-DD). Si no se menciona, usa la fecha actual.
+- attendees: Un array con los nombres de los asistentes mencionados. Si no se identifican, devuelve un array vacio.
+- summary: Un resumen detallado de los puntos principales discutidos, decisiones tomadas y proximos pasos. Debe ser profesional y bien estructurado.
+- projectSuggestion: Si identificas un proyecto o tema principal, sugiérelo. Si no, deja vacio.
+
+Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
+
+      const response = await openai.chat.completions.create({
+        model: "gpt-5",
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: transcript }
+        ],
+        response_format: { type: "json_object" },
+        max_completion_tokens: 2048,
+      });
+
+      const content = response.choices[0]?.message?.content || "{}";
+      const result = JSON.parse(content);
+
+      if (!result.meetingDate || result.meetingDate === "") {
+        result.meetingDate = new Date().toISOString().split("T")[0];
+      }
+
+      res.json(result);
+    } catch (error) {
+      console.error("Error processing transcript:", error);
+      res.status(500).json({ error: "Failed to process transcript" });
+    }
+  });
+
+  app.get("/api/meeting-minutes", async (req, res) => {
+    try {
+      const minutes = await storage.getAllMeetingMinutes();
+      res.json(minutes);
+    } catch (error) {
+      console.error("Error fetching meeting minutes:", error);
+      res.status(500).json({ error: "Failed to fetch meeting minutes" });
+    }
+  });
+
+  app.get("/api/meeting-minutes/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const minutes = await storage.getMeetingMinutes(id);
+      
+      if (!minutes) {
+        return res.status(404).json({ error: "Meeting minutes not found" });
+      }
+
+      const attachments = await storage.getAttachmentsByMeetingId(id);
+      res.json({ ...minutes, attachments });
+    } catch (error) {
+      console.error("Error fetching meeting minutes:", error);
+      res.status(500).json({ error: "Failed to fetch meeting minutes" });
+    }
+  });
+
+  app.post("/api/meeting-minutes", async (req, res) => {
+    try {
+      const { 
+        meetingDate, 
+        title, 
+        projectId, 
+        projectName,
+        attendees, 
+        summary, 
+        originalTranscript,
+        attachments 
+      } = req.body;
+
+      if (!title || !meetingDate || !summary) {
+        return res.status(400).json({ error: "Title, meeting date, and summary are required" });
+      }
+
+      const minutes = await storage.createMeetingMinutes({
+        meetingDate: new Date(meetingDate),
+        title,
+        projectId: projectId || null,
+        projectName: projectName || null,
+        attendees: attendees || [],
+        summary,
+        originalTranscript: originalTranscript || null,
+      });
+
+      if (attachments && Array.isArray(attachments)) {
+        for (const att of attachments) {
+          await storage.createAttachment({
+            meetingMinutesId: minutes.id,
+            fileName: att.fileName,
+            fileType: att.fileType,
+            fileUrl: att.fileUrl || null,
+            fileSize: att.fileSize || null,
+          });
+        }
+      }
+
+      const savedAttachments = await storage.getAttachmentsByMeetingId(minutes.id);
+      res.status(201).json({ ...minutes, attachments: savedAttachments });
+    } catch (error) {
+      console.error("Error creating meeting minutes:", error);
+      res.status(500).json({ error: "Failed to create meeting minutes" });
+    }
+  });
+
+  app.get("/api/meeting-minutes/:id/excel", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const minutes = await storage.getMeetingMinutes(id);
+      
+      if (!minutes) {
+        return res.status(404).json({ error: "Meeting minutes not found" });
+      }
+
+      const attachments = await storage.getAttachmentsByMeetingId(id);
+
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = "Minutas AI";
+      workbook.created = new Date();
+
+      const sheet = workbook.addWorksheet("Minuta");
+
+      sheet.columns = [
+        { header: "Campo", key: "field", width: 20 },
+        { header: "Valor", key: "value", width: 60 },
+        { header: "Tipo", key: "type", width: 15 },
+      ];
+
+      sheet.getRow(1).font = { bold: true };
+      sheet.getRow(1).fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FFE0E0E0" },
+      };
+
+      const rows = [
+        { 
+          field: "Fecha", 
+          value: new Date(minutes.meetingDate).toLocaleDateString("es-ES", { 
+            weekday: "long", 
+            year: "numeric", 
+            month: "long", 
+            day: "numeric" 
+          }), 
+          type: "Fecha" 
+        },
+        { field: "Titulo", value: minutes.title, type: "Texto" },
+        { field: "Proyecto", value: minutes.projectName || "-", type: "Etiqueta" },
+        { field: "Asistentes", value: minutes.attendees.join(", ") || "-", type: "Lista" },
+        { field: "Resumen", value: minutes.summary, type: "Texto largo" },
+        { 
+          field: "Adjuntos", 
+          value: attachments.map(a => a.fileName).join(", ") || "-", 
+          type: "Archivos" 
+        },
+      ];
+
+      rows.forEach(row => {
+        sheet.addRow(row);
+      });
+
+      sheet.getColumn("field").alignment = { vertical: "top" };
+      sheet.getColumn("value").alignment = { vertical: "top", wrapText: true };
+      sheet.getColumn("type").alignment = { vertical: "top" };
+
+      const summaryRow = sheet.getRow(6);
+      summaryRow.height = 100;
+
+      res.setHeader(
+        "Content-Type",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      );
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="minuta-${minutes.title.replace(/\s+/g, "-")}.xlsx"`
+      );
+
+      await workbook.xlsx.write(res);
+      res.end();
+    } catch (error) {
+      console.error("Error generating Excel:", error);
+      res.status(500).json({ error: "Failed to generate Excel file" });
+    }
+  });
 
   return httpServer;
 }
