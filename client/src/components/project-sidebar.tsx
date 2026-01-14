@@ -45,6 +45,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { FolderOpen, Plus, Pencil, Trash2, Loader2, FileText, FolderPlus, List, AlertTriangle } from "lucide-react";
 import type { Project, MeetingMinutes } from "@shared/schema";
+import logoImage from "@assets/Logo_600_(4)_1768420343774.png";
 
 interface ProjectSidebarProps {
   projects: Project[];
@@ -178,10 +179,17 @@ export function ProjectSidebar({
   return (
     <>
       <Sidebar>
-        <SidebarHeader className="border-b p-4">
-          <div className="flex items-center gap-2">
-            <FileText className="h-5 w-5 text-primary" />
-            <span className="font-semibold">Minutas AI</span>
+        <SidebarHeader className="border-b border-sidebar-border p-4">
+          <div className="flex flex-col gap-2">
+            <img 
+              src={logoImage} 
+              alt="Community Lab Alliance" 
+              className="h-8 w-auto brightness-0 invert"
+            />
+            <div className="flex items-center gap-2 text-xs opacity-80">
+              <FileText className="h-4 w-4" />
+              <span>Generador de Minutas</span>
+            </div>
           </div>
         </SidebarHeader>
 

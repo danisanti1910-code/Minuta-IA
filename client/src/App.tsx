@@ -38,8 +38,11 @@ function AppLayout() {
           isLoading={loadingProjects}
         />
         <SidebarInset className="flex flex-col flex-1">
-          <header className="flex items-center justify-between p-2 border-b sticky top-0 z-50 bg-background/95 backdrop-blur-sm">
-            <SidebarTrigger data-testid="button-sidebar-toggle" />
+          <header className="flex items-center justify-between px-4 py-3 border-b sticky top-0 z-50 bg-background/95 backdrop-blur-sm">
+            <div className="flex items-center gap-3">
+              <SidebarTrigger data-testid="button-sidebar-toggle" />
+              <h1 className="text-lg font-semibold text-foreground">Minutas AI</h1>
+            </div>
             <ThemeToggle />
           </header>
           <main className="flex-1 overflow-auto">
