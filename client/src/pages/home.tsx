@@ -1,12 +1,10 @@
-import { useState } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { UploadZone } from "@/components/upload-zone";
 import { MeetingForm } from "@/components/meeting-form";
 import { ExcelPreview } from "@/components/excel-preview";
-import { Header } from "@/components/header";
-import { ProjectManager } from "@/components/project-manager";
 import { EditMinuteDialog } from "@/components/edit-minute-dialog";
 import { Button } from "@/components/ui/button";
 import { Loader2, FileSpreadsheet, Plus, Save } from "lucide-react";
@@ -31,7 +29,13 @@ export interface AttachmentData {
   file?: File;
 }
 
-export default function Home() {
+interface HomeProps {
+  projects: Project[];
+  loadingProjects: boolean;
+  selectedProjectId: number | null;
+}
+
+export default function Home({ projects, loadingProjects, selectedProjectId }: HomeProps) {
   const { toast } = useToast();
   const [isProcessing, setIsProcessing] = useState(false);
   const [formData, setFormData] = useState<FormData | null>(null);
@@ -39,13 +43,26 @@ export default function Home() {
   const [selectedMinuteIds, setSelectedMinuteIds] = useState<number[]>([]);
   const [editingMinute, setEditingMinute] = useState<MeetingMinutes | null>(null);
 
-  const { data: projects = [], isLoading: loadingProjects } = useQuery<Project[]>({
-    queryKey: ["/api/projects"],
-  });
-
-  const { data: savedMinutes = [], isLoading: loadingMinutes } = useQuery<MeetingMinutes[]>({
+  const { data: allMinutes = [], isLoading: loadingMinutes } = useQuery<MeetingMinutes[]>({
     queryKey: ["/api/meeting-minutes"],
   });
+
+  const savedMinutes = useMemo(() => {
+    if (selectedProjectId === null) {
+      return allMinutes;
+    }
+    return allMinutes.filter(m => m.projectId === selectedProjectId);
+  }, [allMinutes, selectedProjectId]);
+
+  const selectedProjectName = useMemo(() => {
+    if (selectedProjectId === null) return null;
+    const project = projects.find(p => p.id === selectedProjectId);
+    return project?.name || null;
+  }, [projects, selectedProjectId]);
+
+  useEffect(() => {
+    setSelectedMinuteIds([]);
+  }, [selectedProjectId]);
 
   const processTranscriptMutation = useMutation({
     mutationFn: async (data: { transcript: string; fileName?: string }) => {
@@ -210,27 +227,22 @@ export default function Home() {
   const canDownload = savedMinutes.length > 0;
 
   return (
-    <div className="min-h-screen bg-background">
-      <Header 
-        onNewMeeting={handleNewMeeting}
-        onDownloadExcel={handleDownloadExcel}
-        canDownload={canDownload}
-        isSaving={saveMinutesMutation.isPending}
-        selectedCount={selectedMinuteIds.length}
-        totalCount={savedMinutes.length}
-        projects={projects}
-        loadingProjects={loadingProjects}
-      />
-
-      <main className="max-w-6xl mx-auto px-6 lg:px-8 py-8 lg:py-12">
+    <div className="h-full bg-background">
+      <div className="max-w-6xl mx-auto px-6 lg:px-8 py-8 lg:py-12">
         {!formData && !isProcessing && (
           <div className="space-y-8">
             <div className="text-center space-y-2">
               <h1 className="text-3xl font-semibold text-foreground">
-                Generador de Minutas con IA
+                {selectedProjectName 
+                  ? `Proyecto: ${selectedProjectName}`
+                  : "Generador de Minutas con IA"
+                }
               </h1>
               <p className="text-muted-foreground">
-                Sube una transcripcion o resumen de tu reunion y la IA lo convertira en una minuta estructurada
+                {selectedProjectName
+                  ? `Minutas del proyecto ${selectedProjectName}`
+                  : "Sube una transcripcion o resumen de tu reunion y la IA lo convertira en una minuta estructurada"
+                }
               </p>
             </div>
             <UploadZone 
@@ -357,7 +369,7 @@ export default function Home() {
             </div>
           </div>
         )}
-      </main>
+      </div>
 
       <EditMinuteDialog
         minute={editingMinute}
