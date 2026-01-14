@@ -406,18 +406,20 @@ export function MeetingForm({ data, projects, onChange, loadingProjects }: Meeti
           )}
 
           <div className="flex gap-2 flex-wrap">
-            <div className="relative">
+            <div className="relative inline-block">
               <input
                 type="file"
                 multiple
+                accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv"
                 onChange={handleFileUpload}
-                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
                 disabled={data.attachments.length >= 10}
                 data-testid="input-attachment-file"
               />
               <Button 
                 variant="outline" 
                 disabled={data.attachments.length >= 10}
+                type="button"
               >
                 <Plus className="h-4 w-4 mr-2" />
                 Agregar archivos

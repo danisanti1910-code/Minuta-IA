@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -17,6 +17,14 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -35,7 +43,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { FolderOpen, Plus, Pencil, Trash2, Loader2, FileText, FolderPlus, List } from "lucide-react";
+import { FolderOpen, Plus, Pencil, Trash2, Loader2, FileText, FolderPlus, List, AlertTriangle } from "lucide-react";
 import type { Project, MeetingMinutes } from "@shared/schema";
 
 interface ProjectSidebarProps {
@@ -58,6 +66,7 @@ export function ProjectSidebar({
   const [newProjectName, setNewProjectName] = useState("");
   const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [deleteProjectId, setDeleteProjectId] = useState<number | null>(null);
+  const [reassignToProjectId, setReassignToProjectId] = useState<string>("none");
 
   const getMinutesCountByProject = (projectId: number | null) => {
     if (projectId === null) {
@@ -65,6 +74,16 @@ export function ProjectSidebar({
     }
     return minutes.filter(m => m.projectId === projectId).length;
   };
+
+  const minutesToReassign = useMemo(() => {
+    if (!deleteProjectId) return [];
+    return minutes.filter(m => m.projectId === deleteProjectId);
+  }, [deleteProjectId, minutes]);
+
+  const otherProjects = useMemo(() => {
+    if (!deleteProjectId) return projects;
+    return projects.filter(p => p.id !== deleteProjectId);
+  }, [deleteProjectId, projects]);
 
   const createProjectMutation = useMutation({
     mutationFn: async (name: string) => {
@@ -96,6 +115,20 @@ export function ProjectSidebar({
     },
   });
 
+  const reassignMinutesMutation = useMutation({
+    mutationFn: async ({ minuteIds, newProjectId }: { minuteIds: number[]; newProjectId: number | null }) => {
+      const newProject = newProjectId ? projects.find(p => p.id === newProjectId) : null;
+      await Promise.all(
+        minuteIds.map(id => 
+          apiRequest("PATCH", `/api/meeting-minutes/${id}/reassign`, {
+            projectId: newProjectId,
+            projectName: newProject?.name || null,
+          })
+        )
+      );
+    },
+  });
+
   const deleteProjectMutation = useMutation({
     mutationFn: async (id: number) => {
       await apiRequest("DELETE", `/api/projects/${id}`);
@@ -103,11 +136,13 @@ export function ProjectSidebar({
     },
     onSuccess: (id) => {
       setDeleteProjectId(null);
+      setReassignToProjectId("none");
       if (selectedProjectId === id) {
         onSelectProject(null);
       }
-      toast({ title: "Proyecto eliminado", description: "El proyecto se ha eliminado." });
+      toast({ title: "Proyecto eliminado", description: "El proyecto se ha eliminado y las minutas fueron reasignadas." });
       queryClient.invalidateQueries({ queryKey: ["/api/projects"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/meeting-minutes"] });
     },
     onError: (error) => {
       toast({ title: "Error", description: error.message, variant: "destructive" });
@@ -126,10 +161,18 @@ export function ProjectSidebar({
     }
   };
 
-  const handleDeleteProject = () => {
-    if (deleteProjectId) {
-      deleteProjectMutation.mutate(deleteProjectId);
+  const handleDeleteProject = async () => {
+    if (!deleteProjectId) return;
+    
+    if (minutesToReassign.length > 0) {
+      const newProjectId = reassignToProjectId === "none" ? null : parseInt(reassignToProjectId);
+      await reassignMinutesMutation.mutateAsync({
+        minuteIds: minutesToReassign.map(m => m.id),
+        newProjectId,
+      });
     }
+    
+    deleteProjectMutation.mutate(deleteProjectId);
   };
 
   return (
@@ -283,12 +326,50 @@ export function ProjectSidebar({
         </SidebarFooter>
       </Sidebar>
 
-      <AlertDialog open={!!deleteProjectId} onOpenChange={(open) => !open && setDeleteProjectId(null)}>
-        <AlertDialogContent>
+      <AlertDialog open={!!deleteProjectId} onOpenChange={(open) => {
+        if (!open) {
+          setDeleteProjectId(null);
+          setReassignToProjectId("none");
+        }
+      }}>
+        <AlertDialogContent className="sm:max-w-md">
           <AlertDialogHeader>
-            <AlertDialogTitle>¿Eliminar proyecto?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Esta accion no se puede deshacer. Las minutas asociadas a este proyecto no seran eliminadas.
+            <AlertDialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-destructive" />
+              ¿Eliminar proyecto?
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-4">
+                <p>Esta accion no se puede deshacer.</p>
+                
+                {minutesToReassign.length > 0 ? (
+                  <div className="p-3 rounded-md bg-muted border space-y-3">
+                    <p className="text-sm font-medium text-foreground">
+                      Este proyecto tiene {minutesToReassign.length} minuta{minutesToReassign.length > 1 ? 's' : ''} asociada{minutesToReassign.length > 1 ? 's' : ''}.
+                    </p>
+                    <div className="space-y-2">
+                      <Label htmlFor="reassign-select" className="text-sm">
+                        Reasignar minutas a:
+                      </Label>
+                      <Select value={reassignToProjectId} onValueChange={setReassignToProjectId}>
+                        <SelectTrigger id="reassign-select" data-testid="select-reassign-project">
+                          <SelectValue placeholder="Seleccionar proyecto" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">Sin proyecto (Sin asignar)</SelectItem>
+                          {otherProjects.map((project) => (
+                            <SelectItem key={project.id} value={project.id.toString()}>
+                              {project.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-sm">Este proyecto no tiene minutas asociadas.</p>
+                )}
+              </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -296,9 +377,12 @@ export function ProjectSidebar({
             <AlertDialogAction
               onClick={handleDeleteProject}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={deleteProjectMutation.isPending || reassignMinutesMutation.isPending}
             >
-              {deleteProjectMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-              Eliminar
+              {(deleteProjectMutation.isPending || reassignMinutesMutation.isPending) ? (
+                <Loader2 className="h-4 w-4 animate-spin mr-2" />
+              ) : null}
+              Eliminar Proyecto
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

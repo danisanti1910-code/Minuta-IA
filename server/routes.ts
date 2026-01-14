@@ -258,6 +258,32 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
     }
   });
 
+  app.patch("/api/meeting-minutes/:id/reassign", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const { projectId, projectName } = req.body;
+
+      const existing = await storage.getMeetingMinutes(id);
+      if (!existing) {
+        return res.status(404).json({ error: "Meeting minutes not found" });
+      }
+
+      const updated = await storage.updateMeetingMinutes(id, {
+        meetingDate: existing.meetingDate,
+        title: existing.title,
+        projectId: projectId !== undefined ? projectId : existing.projectId,
+        projectName: projectName !== undefined ? projectName : existing.projectName,
+        attendees: existing.attendees,
+        summary: existing.summary,
+      });
+
+      res.json(updated);
+    } catch (error) {
+      console.error("Error reassigning meeting minutes:", error);
+      res.status(500).json({ error: "Failed to reassign meeting minutes" });
+    }
+  });
+
   app.delete("/api/meeting-minutes/:id", async (req, res) => {
     try {
       const id = parseInt(req.params.id);
