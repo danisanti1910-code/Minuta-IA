@@ -7,7 +7,7 @@ import { MeetingForm } from "@/components/meeting-form";
 import { ExcelPreview } from "@/components/excel-preview";
 import { Header } from "@/components/header";
 import { Button } from "@/components/ui/button";
-import { Loader2, FileSpreadsheet, Plus } from "lucide-react";
+import { Loader2, FileSpreadsheet, Plus, Save } from "lucide-react";
 import type { Project, MeetingMinutes, MeetingMinutesResponse } from "@shared/schema";
 
 export interface FormData {
@@ -34,10 +34,14 @@ export default function Home() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [formData, setFormData] = useState<FormData | null>(null);
   const [originalTranscript, setOriginalTranscript] = useState<string>("");
-  const [savedMinutes, setSavedMinutes] = useState<MeetingMinutes | null>(null);
+  const [selectedMinuteIds, setSelectedMinuteIds] = useState<number[]>([]);
 
   const { data: projects = [], isLoading: loadingProjects } = useQuery<Project[]>({
     queryKey: ["/api/projects"],
+  });
+
+  const { data: savedMinutes = [], isLoading: loadingMinutes } = useQuery<MeetingMinutes[]>({
+    queryKey: ["/api/meeting-minutes"],
   });
 
   const processTranscriptMutation = useMutation({
@@ -81,16 +85,40 @@ export default function Home() {
       return res.json() as Promise<MeetingMinutes>;
     },
     onSuccess: (data) => {
-      setSavedMinutes(data);
+      setFormData(null);
+      setOriginalTranscript("");
+      setSelectedMinuteIds(prev => [...prev, data.id]);
       toast({
         title: "Minuta guardada",
-        description: "La minuta se ha guardado correctamente.",
+        description: "La minuta se ha agregado a la tabla.",
       });
       queryClient.invalidateQueries({ queryKey: ["/api/meeting-minutes"] });
     },
     onError: (error) => {
       toast({
         title: "Error al guardar",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  const deleteMinuteMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("DELETE", `/api/meeting-minutes/${id}`);
+      return id;
+    },
+    onSuccess: (id) => {
+      setSelectedMinuteIds(prev => prev.filter(i => i !== id));
+      toast({
+        title: "Minuta eliminada",
+        description: "La minuta se ha eliminado de la lista.",
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/meeting-minutes"] });
+    },
+    onError: (error) => {
+      toast({
+        title: "Error al eliminar",
         description: error.message,
         variant: "destructive",
       });
@@ -120,22 +148,31 @@ export default function Home() {
   };
 
   const handleDownloadExcel = async () => {
-    if (!savedMinutes) {
-      if (formData) {
-        handleSave();
-      }
+    const idsToDownload = selectedMinuteIds.length > 0 ? selectedMinuteIds : savedMinutes.map(m => m.id);
+    
+    if (idsToDownload.length === 0) {
+      toast({
+        title: "Sin minutas",
+        description: "Guarda al menos una minuta para poder descargar el Excel.",
+        variant: "destructive",
+      });
       return;
     }
 
     try {
-      const res = await fetch(`/api/meeting-minutes/${savedMinutes.id}/excel`);
+      const res = await fetch("/api/meeting-minutes/export/excel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: idsToDownload }),
+      });
+      
       if (!res.ok) throw new Error("Failed to download");
       
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `minuta-${savedMinutes.title.replace(/\s+/g, "-")}.xlsx`;
+      a.download = `minutas-${new Date().toISOString().split("T")[0]}.xlsx`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -143,7 +180,7 @@ export default function Home() {
 
       toast({
         title: "Descarga completada",
-        description: "El archivo Excel se ha descargado correctamente.",
+        description: `Se descargaron ${idsToDownload.length} minutas en el archivo Excel.`,
       });
     } catch (error) {
       toast({
@@ -156,20 +193,27 @@ export default function Home() {
 
   const handleNewMeeting = () => {
     setFormData(null);
-    setSavedMinutes(null);
     setOriginalTranscript("");
   };
+
+  const handleDeleteMinute = (id: number) => {
+    deleteMinuteMutation.mutate(id);
+  };
+
+  const canDownload = savedMinutes.length > 0;
 
   return (
     <div className="min-h-screen bg-background">
       <Header 
         onNewMeeting={handleNewMeeting}
         onDownloadExcel={handleDownloadExcel}
-        canDownload={!!formData || !!savedMinutes}
+        canDownload={canDownload}
         isSaving={saveMinutesMutation.isPending}
+        selectedCount={selectedMinuteIds.length}
+        totalCount={savedMinutes.length}
       />
 
-      <main className="max-w-4xl mx-auto px-6 lg:px-8 py-8 lg:py-12">
+      <main className="max-w-6xl mx-auto px-6 lg:px-8 py-8 lg:py-12">
         {!formData && !isProcessing && (
           <div className="space-y-8">
             <div className="text-center space-y-2">
@@ -205,16 +249,15 @@ export default function Home() {
           <div className="space-y-8">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <h2 className="text-2xl font-semibold text-foreground">
-                Editar Minuta
+                Nueva Minuta
               </h2>
               <div className="flex gap-2 flex-wrap">
                 <Button
                   variant="outline"
                   onClick={handleNewMeeting}
-                  data-testid="button-new-meeting"
+                  data-testid="button-cancel-form"
                 >
-                  <Plus className="h-4 w-4 mr-2" />
-                  Nueva Reunion
+                  Cancelar
                 </Button>
                 <Button
                   onClick={handleSave}
@@ -223,8 +266,10 @@ export default function Home() {
                 >
                   {saveMinutesMutation.isPending ? (
                     <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  ) : null}
-                  Guardar Minuta
+                  ) : (
+                    <Save className="h-4 w-4 mr-2" />
+                  )}
+                  Agregar a Tabla
                 </Button>
               </div>
             </div>
@@ -235,28 +280,68 @@ export default function Home() {
               onChange={handleFormChange}
               loadingProjects={loadingProjects}
             />
+          </div>
+        )}
 
-            <ExcelPreview data={formData} />
-
-            <div className="sticky bottom-4 bg-background/95 backdrop-blur-sm p-4 border rounded-lg shadow-lg">
-              <div className="flex flex-col sm:flex-row gap-3 justify-end">
-                <Button
-                  variant="outline"
-                  onClick={handleSave}
-                  disabled={saveMinutesMutation.isPending}
-                  className="sm:w-auto w-full"
-                  data-testid="button-save-draft"
-                >
-                  Guardar Borrador
-                </Button>
+        <div className={formData && !isProcessing ? "mt-8" : ""}>
+          <div className="space-y-4">
+            {!formData && !isProcessing && savedMinutes.length > 0 && (
+              <div className="flex items-center justify-between">
+                <h2 className="text-xl font-semibold text-foreground">
+                  Minutas Guardadas
+                </h2>
                 <Button
                   onClick={handleDownloadExcel}
-                  disabled={saveMinutesMutation.isPending}
-                  className="sm:w-auto w-full"
+                  disabled={savedMinutes.length === 0}
                   data-testid="button-download-excel"
                 >
                   <FileSpreadsheet className="h-4 w-4 mr-2" />
-                  {savedMinutes ? "Descargar Excel" : "Guardar y Descargar Excel"}
+                  Descargar Excel {selectedMinuteIds.length > 0 ? `(${selectedMinuteIds.length})` : `(${savedMinutes.length})`}
+                </Button>
+              </div>
+            )}
+            
+            {loadingMinutes ? (
+              <div className="flex items-center justify-center py-8">
+                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+              </div>
+            ) : (
+              <ExcelPreview
+                minutes={savedMinutes}
+                selectedIds={selectedMinuteIds}
+                onSelectionChange={setSelectedMinuteIds}
+                onDelete={handleDeleteMinute}
+              />
+            )}
+          </div>
+        </div>
+
+        {savedMinutes.length > 0 && !formData && !isProcessing && (
+          <div className="sticky bottom-4 mt-6 bg-background/95 backdrop-blur-sm p-4 border rounded-lg shadow-lg">
+            <div className="flex flex-col sm:flex-row gap-3 justify-between items-center">
+              <p className="text-sm text-muted-foreground">
+                {selectedMinuteIds.length > 0 
+                  ? `${selectedMinuteIds.length} minutas seleccionadas para exportar`
+                  : `${savedMinutes.length} minutas en total`
+                }
+              </p>
+              <div className="flex gap-3">
+                <Button
+                  variant="outline"
+                  onClick={handleNewMeeting}
+                  className="sm:w-auto w-full"
+                  data-testid="button-add-new"
+                >
+                  <Plus className="h-4 w-4 mr-2" />
+                  Agregar Nueva
+                </Button>
+                <Button
+                  onClick={handleDownloadExcel}
+                  className="sm:w-auto w-full"
+                  data-testid="button-download-excel-footer"
+                >
+                  <FileSpreadsheet className="h-4 w-4 mr-2" />
+                  Descargar Excel
                 </Button>
               </div>
             </div>

@@ -176,6 +176,89 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
     }
   });
 
+  app.delete("/api/meeting-minutes/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const deleted = await storage.deleteMeetingMinutes(id);
+      
+      if (!deleted) {
+        return res.status(404).json({ error: "Meeting minutes not found" });
+      }
+
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Error deleting meeting minutes:", error);
+      res.status(500).json({ error: "Failed to delete meeting minutes" });
+    }
+  });
+
+  app.post("/api/meeting-minutes/export/excel", async (req, res) => {
+    try {
+      const { ids } = req.body;
+      
+      if (!ids || !Array.isArray(ids) || ids.length === 0) {
+        return res.status(400).json({ error: "No meeting minutes IDs provided" });
+      }
+
+      const allMinutes = await storage.getAllMeetingMinutes();
+      const minutesToExport = allMinutes.filter(m => ids.includes(m.id));
+
+      if (minutesToExport.length === 0) {
+        return res.status(404).json({ error: "No meeting minutes found" });
+      }
+
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = "Minutas AI";
+      workbook.created = new Date();
+
+      const sheet = workbook.addWorksheet("Minutas");
+
+      sheet.columns = [
+        { header: "Fecha", key: "fecha", width: 15 },
+        { header: "Titulo", key: "titulo", width: 40 },
+        { header: "Proyecto", key: "proyecto", width: 20 },
+        { header: "Asistentes", key: "asistentes", width: 30 },
+        { header: "Resumen", key: "resumen", width: 60 },
+      ];
+
+      sheet.getRow(1).font = { bold: true };
+      sheet.getRow(1).fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FF4472C4" },
+      };
+      sheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
+
+      for (const minute of minutesToExport) {
+        sheet.addRow({
+          fecha: new Date(minute.meetingDate).toLocaleDateString("es-ES"),
+          titulo: minute.title,
+          proyecto: minute.projectName || "-",
+          asistentes: minute.attendees?.join(", ") || "-",
+          resumen: minute.summary,
+        });
+      }
+
+      sheet.getColumn("resumen").alignment = { wrapText: true, vertical: "top" };
+      sheet.getColumn("asistentes").alignment = { wrapText: true, vertical: "top" };
+
+      res.setHeader(
+        "Content-Type",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      );
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="minutas-${new Date().toISOString().split("T")[0]}.xlsx"`
+      );
+
+      await workbook.xlsx.write(res);
+      res.end();
+    } catch (error) {
+      console.error("Error generating Excel:", error);
+      res.status(500).json({ error: "Failed to generate Excel file" });
+    }
+  });
+
   app.get("/api/meeting-minutes/:id/excel", async (req, res) => {
     try {
       const id = parseInt(req.params.id);

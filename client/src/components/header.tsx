@@ -7,12 +7,14 @@ interface HeaderProps {
   onDownloadExcel: () => void;
   canDownload: boolean;
   isSaving: boolean;
+  selectedCount?: number;
+  totalCount?: number;
 }
 
-export function Header({ onNewMeeting, onDownloadExcel, canDownload, isSaving }: HeaderProps) {
+export function Header({ onNewMeeting, onDownloadExcel, canDownload, isSaving, selectedCount = 0, totalCount = 0 }: HeaderProps) {
   return (
     <header className="sticky top-0 z-50 bg-background/95 backdrop-blur-sm border-b">
-      <div className="max-w-4xl mx-auto px-6 lg:px-8">
+      <div className="max-w-6xl mx-auto px-6 lg:px-8">
         <div className="flex items-center justify-between h-16 gap-4">
           <div className="flex items-center gap-3">
             <div className="flex items-center justify-center w-9 h-9 rounded-md bg-primary text-primary-foreground">
@@ -53,7 +55,9 @@ export function Header({ onNewMeeting, onDownloadExcel, canDownload, isSaving }:
                 ) : (
                   <FileSpreadsheet className="h-4 w-4 sm:mr-2" />
                 )}
-                <span className="hidden sm:inline">Descargar Excel</span>
+                <span className="hidden sm:inline">
+                  Excel {selectedCount > 0 ? `(${selectedCount})` : totalCount > 0 ? `(${totalCount})` : ""}
+                </span>
               </Button>
             )}
           </div>
