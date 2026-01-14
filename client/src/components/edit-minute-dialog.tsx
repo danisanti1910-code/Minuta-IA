@@ -1,0 +1,231 @@
+import { useState, useEffect } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { queryClient, apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
+import { Calendar } from "@/components/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { CalendarIcon, X, Loader2, Plus } from "lucide-react";
+import { format } from "date-fns";
+import { es } from "date-fns/locale";
+import { cn } from "@/lib/utils";
+import type { MeetingMinutes, Project } from "@shared/schema";
+
+interface EditMinuteDialogProps {
+  minute: MeetingMinutes | null;
+  isOpen: boolean;
+  onClose: () => void;
+  projects: Project[];
+}
+
+export function EditMinuteDialog({ minute, isOpen, onClose, projects }: EditMinuteDialogProps) {
+  const { toast } = useToast();
+  const [meetingDate, setMeetingDate] = useState<Date>(new Date());
+  const [title, setTitle] = useState("");
+  const [projectId, setProjectId] = useState<number | null>(null);
+  const [projectName, setProjectName] = useState<string | null>("");
+  const [attendees, setAttendees] = useState<string[]>([]);
+  const [summary, setSummary] = useState("");
+  const [attendeeInput, setAttendeeInput] = useState("");
+
+  useEffect(() => {
+    if (minute) {
+      setMeetingDate(new Date(minute.meetingDate));
+      setTitle(minute.title);
+      setProjectId(minute.projectId);
+      setProjectName(minute.projectName || "");
+      setAttendees(minute.attendees || []);
+      setSummary(minute.summary);
+    }
+  }, [minute]);
+
+  const updateMutation = useMutation({
+    mutationFn: async (data: Partial<MeetingMinutes>) => {
+      if (!minute) return;
+      const res = await apiRequest("PUT", `/api/meeting-minutes/${minute.id}`, data);
+      return res.json() as Promise<MeetingMinutes>;
+    },
+    onSuccess: () => {
+      toast({ title: "Minuta actualizada", description: "Los cambios se han guardado correctamente." });
+      queryClient.invalidateQueries({ queryKey: ["/api/meeting-minutes"] });
+      onClose();
+    },
+    onError: (error) => {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
+    },
+  });
+
+  const handleSave = () => {
+    updateMutation.mutate({
+      meetingDate: meetingDate.toISOString(),
+      title,
+      projectId,
+      projectName: projectName || null,
+      attendees,
+      summary,
+    } as any);
+  };
+
+  const handleAddAttendee = () => {
+    if (attendeeInput.trim() && !attendees.includes(attendeeInput.trim())) {
+      setAttendees([...attendees, attendeeInput.trim()]);
+      setAttendeeInput("");
+    }
+  };
+
+  const handleRemoveAttendee = (index: number) => {
+    setAttendees(attendees.filter((_, i) => i !== index));
+  };
+
+  const handleProjectChange = (value: string) => {
+    if (value === "none") {
+      setProjectId(null);
+      setProjectName(null);
+    } else {
+      const id = parseInt(value);
+      setProjectId(id);
+      const project = projects.find(p => p.id === id);
+      if (project) {
+        setProjectName(project.name);
+      }
+    }
+  };
+
+  return (
+    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Editar Minuta</DialogTitle>
+          <DialogDescription>
+            Modifica los detalles de la minuta.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4 py-4">
+          <div className="space-y-2">
+            <Label htmlFor="edit-date">Fecha de la Reunion</Label>
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  variant="outline"
+                  className={cn("w-full justify-start text-left font-normal")}
+                  data-testid="button-edit-date"
+                >
+                  <CalendarIcon className="mr-2 h-4 w-4" />
+                  {format(meetingDate, "PPP", { locale: es })}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-auto p-0" align="start">
+                <Calendar
+                  mode="single"
+                  selected={meetingDate}
+                  onSelect={(date) => date && setMeetingDate(date)}
+                  locale={es}
+                />
+              </PopoverContent>
+            </Popover>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="edit-title">Titulo</Label>
+            <Input
+              id="edit-title"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              data-testid="input-edit-title"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label>Proyecto</Label>
+            <Select value={projectId?.toString() || "none"} onValueChange={handleProjectChange}>
+              <SelectTrigger data-testid="select-edit-project">
+                <SelectValue placeholder="Seleccionar proyecto" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Sin proyecto</SelectItem>
+                {projects.map((project) => (
+                  <SelectItem key={project.id} value={project.id.toString()}>
+                    {project.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-2">
+            <Label>Asistentes</Label>
+            <div className="flex gap-2">
+              <Input
+                value={attendeeInput}
+                onChange={(e) => setAttendeeInput(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), handleAddAttendee())}
+                placeholder="Agregar asistente"
+                data-testid="input-edit-attendee"
+              />
+              <Button type="button" variant="outline" size="icon" onClick={handleAddAttendee}>
+                <Plus className="h-4 w-4" />
+              </Button>
+            </div>
+            {attendees.length > 0 && (
+              <div className="flex flex-wrap gap-2 mt-2">
+                {attendees.map((attendee, index) => (
+                  <Badge key={index} variant="secondary" className="pl-2 pr-1">
+                    {attendee}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-4 w-4 ml-1 hover:bg-transparent"
+                      onClick={() => handleRemoveAttendee(index)}
+                    >
+                      <X className="h-3 w-3" />
+                    </Button>
+                  </Badge>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="edit-summary">Resumen</Label>
+            <Textarea
+              id="edit-summary"
+              value={summary}
+              onChange={(e) => setSummary(e.target.value)}
+              rows={6}
+              data-testid="textarea-edit-summary"
+            />
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button 
+            onClick={handleSave}
+            disabled={updateMutation.isPending || !title.trim() || !summary.trim()}
+            data-testid="button-save-edit"
+          >
+            {updateMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+            Guardar Cambios
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

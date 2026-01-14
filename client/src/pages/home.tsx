@@ -6,6 +6,8 @@ import { UploadZone } from "@/components/upload-zone";
 import { MeetingForm } from "@/components/meeting-form";
 import { ExcelPreview } from "@/components/excel-preview";
 import { Header } from "@/components/header";
+import { ProjectManager } from "@/components/project-manager";
+import { EditMinuteDialog } from "@/components/edit-minute-dialog";
 import { Button } from "@/components/ui/button";
 import { Loader2, FileSpreadsheet, Plus, Save } from "lucide-react";
 import type { Project, MeetingMinutes, MeetingMinutesResponse } from "@shared/schema";
@@ -35,6 +37,7 @@ export default function Home() {
   const [formData, setFormData] = useState<FormData | null>(null);
   const [originalTranscript, setOriginalTranscript] = useState<string>("");
   const [selectedMinuteIds, setSelectedMinuteIds] = useState<number[]>([]);
+  const [editingMinute, setEditingMinute] = useState<MeetingMinutes | null>(null);
 
   const { data: projects = [], isLoading: loadingProjects } = useQuery<Project[]>({
     queryKey: ["/api/projects"],
@@ -200,6 +203,10 @@ export default function Home() {
     deleteMinuteMutation.mutate(id);
   };
 
+  const handleEditMinute = (minute: MeetingMinutes) => {
+    setEditingMinute(minute);
+  };
+
   const canDownload = savedMinutes.length > 0;
 
   return (
@@ -211,6 +218,8 @@ export default function Home() {
         isSaving={saveMinutesMutation.isPending}
         selectedCount={selectedMinuteIds.length}
         totalCount={savedMinutes.length}
+        projects={projects}
+        loadingProjects={loadingProjects}
       />
 
       <main className="max-w-6xl mx-auto px-6 lg:px-8 py-8 lg:py-12">
@@ -311,6 +320,7 @@ export default function Home() {
                 selectedIds={selectedMinuteIds}
                 onSelectionChange={setSelectedMinuteIds}
                 onDelete={handleDeleteMinute}
+                onEdit={handleEditMinute}
               />
             )}
           </div>
@@ -348,6 +358,13 @@ export default function Home() {
           </div>
         )}
       </main>
+
+      <EditMinuteDialog
+        minute={editingMinute}
+        isOpen={!!editingMinute}
+        onClose={() => setEditingMinute(null)}
+        projects={projects}
+      />
     </div>
   );
 }

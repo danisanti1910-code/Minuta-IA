@@ -4,7 +4,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { TableIcon, ChevronDown, ChevronUp, Trash2 } from "lucide-react";
+import { TableIcon, ChevronDown, ChevronUp, Trash2, Pencil } from "lucide-react";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { useState } from "react";
@@ -15,9 +15,10 @@ interface ExcelPreviewProps {
   selectedIds: number[];
   onSelectionChange: (ids: number[]) => void;
   onDelete: (id: number) => void;
+  onEdit: (minute: MeetingMinutes) => void;
 }
 
-export function ExcelPreview({ minutes, selectedIds, onSelectionChange, onDelete }: ExcelPreviewProps) {
+export function ExcelPreview({ minutes, selectedIds, onSelectionChange, onDelete, onEdit }: ExcelPreviewProps) {
   const [isOpen, setIsOpen] = useState(true);
 
   const handleSelectAll = (checked: boolean) => {
@@ -106,7 +107,7 @@ export function ExcelPreview({ minutes, selectedIds, onSelectionChange, onDelete
                       <TableHead className="font-semibold min-w-32">Proyecto</TableHead>
                       <TableHead className="font-semibold min-w-40">Asistentes</TableHead>
                       <TableHead className="font-semibold min-w-64">Resumen</TableHead>
-                      <TableHead className="font-semibold w-12"></TableHead>
+                      <TableHead className="font-semibold w-20">Acciones</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -161,15 +162,26 @@ export function ExcelPreview({ minutes, selectedIds, onSelectionChange, onDelete
                           </p>
                         </TableCell>
                         <TableCell>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => onDelete(minute.id)}
-                            className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                            data-testid={`button-delete-minute-${minute.id}`}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
+                          <div className="flex gap-1">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => onEdit(minute)}
+                              className="h-8 w-8"
+                              data-testid={`button-edit-minute-${minute.id}`}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => onDelete(minute.id)}
+                              className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                              data-testid={`button-delete-minute-${minute.id}`}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
                         </TableCell>
                       </TableRow>
                     ))}

@@ -14,6 +14,9 @@ export interface IStorage {
   getAllProjects(): Promise<Project[]>;
   getProject(id: number): Promise<Project | undefined>;
   createProject(project: InsertProject): Promise<Project>;
+  updateProject(id: number, project: Partial<InsertProject>): Promise<Project | undefined>;
+  deleteProject(id: number): Promise<boolean>;
+  getMinutesByProjectId(projectId: number): Promise<MeetingMinutes[]>;
   
   getAllMeetingMinutes(): Promise<MeetingMinutes[]>;
   getMeetingMinutes(id: number): Promise<MeetingMinutes | undefined>;
@@ -86,6 +89,32 @@ export class MemStorage implements IStorage {
     };
     this.projects.set(id, project);
     return project;
+  }
+
+  async updateProject(id: number, updates: Partial<InsertProject>): Promise<Project | undefined> {
+    const existing = this.projects.get(id);
+    if (!existing) return undefined;
+
+    const updated: Project = {
+      ...existing,
+      ...updates,
+    };
+    this.projects.set(id, updated);
+    return updated;
+  }
+
+  async deleteProject(id: number): Promise<boolean> {
+    const exists = this.projects.has(id);
+    if (!exists) return false;
+    
+    this.projects.delete(id);
+    return true;
+  }
+
+  async getMinutesByProjectId(projectId: number): Promise<MeetingMinutes[]> {
+    return Array.from(this.meetingMinutes.values())
+      .filter(m => m.projectId === projectId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
   async getAllMeetingMinutes(): Promise<MeetingMinutes[]> {

@@ -44,6 +44,59 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/projects/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const project = await storage.getProject(id);
+      
+      if (!project) {
+        return res.status(404).json({ error: "Project not found" });
+      }
+
+      const minutes = await storage.getMinutesByProjectId(id);
+      res.json({ ...project, minutes });
+    } catch (error) {
+      console.error("Error fetching project:", error);
+      res.status(500).json({ error: "Failed to fetch project" });
+    }
+  });
+
+  app.put("/api/projects/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const parsed = insertProjectSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: fromZodError(parsed.error).message });
+      }
+      
+      const updated = await storage.updateProject(id, parsed.data);
+      if (!updated) {
+        return res.status(404).json({ error: "Project not found" });
+      }
+      
+      res.json(updated);
+    } catch (error) {
+      console.error("Error updating project:", error);
+      res.status(500).json({ error: "Failed to update project" });
+    }
+  });
+
+  app.delete("/api/projects/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const deleted = await storage.deleteProject(id);
+      
+      if (!deleted) {
+        return res.status(404).json({ error: "Project not found" });
+      }
+
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Error deleting project:", error);
+      res.status(500).json({ error: "Failed to delete project" });
+    }
+  });
+
   app.post("/api/parse-pdf", upload.single("file"), async (req, res) => {
     try {
       if (!req.file) {
@@ -173,6 +226,35 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
     } catch (error) {
       console.error("Error creating meeting minutes:", error);
       res.status(500).json({ error: "Failed to create meeting minutes" });
+    }
+  });
+
+  app.put("/api/meeting-minutes/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const { meetingDate, title, projectId, projectName, attendees, summary } = req.body;
+
+      if (!title || !summary) {
+        return res.status(400).json({ error: "Title and summary are required" });
+      }
+
+      const updated = await storage.updateMeetingMinutes(id, {
+        meetingDate: meetingDate ? new Date(meetingDate) : undefined,
+        title,
+        projectId: projectId || null,
+        projectName: projectName || null,
+        attendees: attendees || [],
+        summary,
+      });
+
+      if (!updated) {
+        return res.status(404).json({ error: "Meeting minutes not found" });
+      }
+
+      res.json(updated);
+    } catch (error) {
+      console.error("Error updating meeting minutes:", error);
+      res.status(500).json({ error: "Failed to update meeting minutes" });
     }
   });
 

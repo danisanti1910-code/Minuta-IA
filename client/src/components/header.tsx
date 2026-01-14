@@ -1,6 +1,8 @@
 import { Button } from "@/components/ui/button";
 import { FileSpreadsheet, Plus, FileText, Loader2 } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { ProjectManager } from "@/components/project-manager";
+import type { Project } from "@shared/schema";
 
 interface HeaderProps {
   onNewMeeting: () => void;
@@ -9,9 +11,20 @@ interface HeaderProps {
   isSaving: boolean;
   selectedCount?: number;
   totalCount?: number;
+  projects?: Project[];
+  loadingProjects?: boolean;
 }
 
-export function Header({ onNewMeeting, onDownloadExcel, canDownload, isSaving, selectedCount = 0, totalCount = 0 }: HeaderProps) {
+export function Header({ 
+  onNewMeeting, 
+  onDownloadExcel, 
+  canDownload, 
+  isSaving, 
+  selectedCount = 0, 
+  totalCount = 0,
+  projects = [],
+  loadingProjects = false
+}: HeaderProps) {
   return (
     <header className="sticky top-0 z-50 bg-background/95 backdrop-blur-sm border-b">
       <div className="max-w-6xl mx-auto px-6 lg:px-8">
@@ -32,6 +45,8 @@ export function Header({ onNewMeeting, onDownloadExcel, canDownload, isSaving, s
 
           <div className="flex items-center gap-2">
             <ThemeToggle />
+            
+            <ProjectManager projects={projects} isLoading={loadingProjects} />
             
             <Button
               variant="outline"
