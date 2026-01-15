@@ -24,7 +24,8 @@ import {
   Link as LinkIcon,
   Image,
   File,
-  Loader2
+  Loader2,
+  Check
 } from "lucide-react";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
@@ -45,6 +46,8 @@ export function MeetingForm({ data, projects, onChange, loadingProjects }: Meeti
   const [showAddProject, setShowAddProject] = useState(false);
   const [newLinkUrl, setNewLinkUrl] = useState("");
   const [showAddLink, setShowAddLink] = useState(false);
+  const [editingAttachmentIndex, setEditingAttachmentIndex] = useState<number | null>(null);
+  const [editingAttachmentName, setEditingAttachmentName] = useState("");
 
   const addProjectMutation = useMutation({
     mutationFn: async (name: string) => {
@@ -143,6 +146,29 @@ export function MeetingForm({ data, projects, onChange, loadingProjects }: Meeti
   const handleRemoveAttachment = (index: number) => {
     const newAttachments = data.attachments.filter((_, i) => i !== index);
     onChange({ ...data, attachments: newAttachments });
+  };
+
+  const handleStartEditAttachment = (index: number) => {
+    setEditingAttachmentIndex(index);
+    setEditingAttachmentName(data.attachments[index].fileName);
+  };
+
+  const handleSaveAttachmentName = () => {
+    if (editingAttachmentIndex !== null && editingAttachmentName.trim()) {
+      const newAttachments = [...data.attachments];
+      newAttachments[editingAttachmentIndex] = {
+        ...newAttachments[editingAttachmentIndex],
+        fileName: editingAttachmentName.trim(),
+      };
+      onChange({ ...data, attachments: newAttachments });
+      setEditingAttachmentIndex(null);
+      setEditingAttachmentName("");
+    }
+  };
+
+  const handleCancelEditAttachment = () => {
+    setEditingAttachmentIndex(null);
+    setEditingAttachmentName("");
   };
 
   const getAttachmentIcon = (type: string) => {
@@ -380,26 +406,63 @@ export function MeetingForm({ data, projects, onChange, loadingProjects }: Meeti
                   key={index}
                   className="flex items-center gap-3 p-3 rounded-md border bg-muted/30"
                 >
-                  <div className="flex items-center justify-center w-8 h-8 rounded bg-muted">
+                  <div className="flex items-center justify-center w-8 h-8 rounded bg-muted shrink-0">
                     {getAttachmentIcon(attachment.fileType)}
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium truncate">
-                      {attachment.fileName}
-                    </p>
-                    {attachment.fileSize && (
-                      <p className="text-xs text-muted-foreground">
-                        {formatFileSize(attachment.fileSize)}
-                      </p>
-                    )}
-                  </div>
-                  <button
-                    onClick={() => handleRemoveAttachment(index)}
-                    className="p-1 rounded hover:bg-muted"
-                    data-testid={`button-remove-attachment-${index}`}
-                  >
-                    <X className="h-4 w-4 text-muted-foreground" />
-                  </button>
+                  {editingAttachmentIndex === index ? (
+                    <div className="flex-1 min-w-0 flex items-center gap-1">
+                      <Input
+                        value={editingAttachmentName}
+                        onChange={(e) => setEditingAttachmentName(e.target.value)}
+                        className="h-7 text-sm flex-1"
+                        onKeyDown={(e) => e.key === "Enter" && handleSaveAttachmentName()}
+                        data-testid={`input-edit-attachment-name-${index}`}
+                      />
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-6 w-6 shrink-0"
+                        onClick={handleSaveAttachmentName}
+                      >
+                        <Check className="h-3 w-3" />
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-6 w-6 shrink-0"
+                        onClick={handleCancelEditAttachment}
+                      >
+                        <X className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium truncate">
+                          {attachment.fileName}
+                        </p>
+                        {attachment.fileSize && (
+                          <p className="text-xs text-muted-foreground">
+                            {formatFileSize(attachment.fileSize)}
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        onClick={() => handleStartEditAttachment(index)}
+                        className="p-1 rounded hover:bg-muted shrink-0"
+                        data-testid={`button-edit-attachment-name-${index}`}
+                      >
+                        <Pencil className="h-3 w-3 text-muted-foreground" />
+                      </button>
+                      <button
+                        onClick={() => handleRemoveAttachment(index)}
+                        className="p-1 rounded hover:bg-muted shrink-0"
+                        data-testid={`button-remove-attachment-${index}`}
+                      >
+                        <X className="h-4 w-4 text-muted-foreground" />
+                      </button>
+                    </>
+                  )}
                 </div>
               ))}
             </div>

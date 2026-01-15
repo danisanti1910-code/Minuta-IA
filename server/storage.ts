@@ -26,6 +26,7 @@ export interface IStorage {
   
   getAttachmentsByMeetingId(meetingMinutesId: number): Promise<Attachment[]>;
   createAttachment(attachment: InsertAttachment): Promise<Attachment>;
+  updateAttachment(id: number, data: Partial<InsertAttachment>): Promise<Attachment | undefined>;
   deleteAttachment(id: number): Promise<void>;
 }
 
@@ -184,6 +185,18 @@ export class MemStorage implements IStorage {
     };
     this.attachments.set(id, attachment);
     return attachment;
+  }
+
+  async updateAttachment(id: number, data: Partial<InsertAttachment>): Promise<Attachment | undefined> {
+    const existing = this.attachments.get(id);
+    if (!existing) return undefined;
+
+    const updated: Attachment = {
+      ...existing,
+      ...data,
+    };
+    this.attachments.set(id, updated);
+    return updated;
   }
 
   async deleteAttachment(id: number): Promise<void> {

@@ -300,6 +300,51 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
     }
   });
 
+  // Attachments API
+  app.get("/api/attachments/:meetingMinutesId", async (req, res) => {
+    try {
+      const meetingMinutesId = parseInt(req.params.meetingMinutesId);
+      const attachments = await storage.getAttachmentsByMeetingId(meetingMinutesId);
+      res.json(attachments);
+    } catch (error) {
+      console.error("Error fetching attachments:", error);
+      res.status(500).json({ error: "Failed to fetch attachments" });
+    }
+  });
+
+  app.patch("/api/attachments/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const { fileName } = req.body;
+
+      if (!fileName || typeof fileName !== "string") {
+        return res.status(400).json({ error: "fileName is required" });
+      }
+
+      const updated = await storage.updateAttachment(id, { fileName: fileName.trim() });
+      
+      if (!updated) {
+        return res.status(404).json({ error: "Attachment not found" });
+      }
+
+      res.json(updated);
+    } catch (error) {
+      console.error("Error updating attachment:", error);
+      res.status(500).json({ error: "Failed to update attachment" });
+    }
+  });
+
+  app.delete("/api/attachments/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      await storage.deleteAttachment(id);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Error deleting attachment:", error);
+      res.status(500).json({ error: "Failed to delete attachment" });
+    }
+  });
+
   app.post("/api/meeting-minutes/export/excel", async (req, res) => {
     try {
       const { ids } = req.body;

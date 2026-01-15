@@ -18,11 +18,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { CalendarIcon, X, Loader2, Plus } from "lucide-react";
+import { CalendarIcon, X, Loader2, Plus, File, Image, Link as LinkIcon, Pencil, Trash2, Check } from "lucide-react";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { cn } from "@/lib/utils";
-import type { MeetingMinutes, Project } from "@shared/schema";
+import type { MeetingMinutes, Project, Attachment } from "@shared/schema";
 
 interface EditMinuteDialogProps {
   minute: MeetingMinutes | null;
@@ -40,6 +40,19 @@ export function EditMinuteDialog({ minute, isOpen, onClose, projects }: EditMinu
   const [attendees, setAttendees] = useState<string[]>([]);
   const [summary, setSummary] = useState("");
   const [attendeeInput, setAttendeeInput] = useState("");
+  const [editingAttachmentId, setEditingAttachmentId] = useState<number | null>(null);
+  const [editingAttachmentName, setEditingAttachmentName] = useState("");
+
+  const { data: attachments = [], refetch: refetchAttachments } = useQuery<Attachment[]>({
+    queryKey: ["/api/attachments", minute?.id],
+    queryFn: async () => {
+      if (!minute?.id) return [];
+      const res = await fetch(`/api/attachments/${minute.id}`);
+      if (!res.ok) return [];
+      return res.json();
+    },
+    enabled: !!minute?.id && isOpen,
+  });
 
   useEffect(() => {
     if (minute) {
@@ -62,6 +75,35 @@ export function EditMinuteDialog({ minute, isOpen, onClose, projects }: EditMinu
       toast({ title: "Minuta actualizada", description: "Los cambios se han guardado correctamente." });
       queryClient.invalidateQueries({ queryKey: ["/api/meeting-minutes"] });
       onClose();
+    },
+    onError: (error) => {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
+    },
+  });
+
+  const updateAttachmentMutation = useMutation({
+    mutationFn: async ({ id, fileName }: { id: number; fileName: string }) => {
+      const res = await apiRequest("PATCH", `/api/attachments/${id}`, { fileName });
+      return res.json() as Promise<Attachment>;
+    },
+    onSuccess: () => {
+      toast({ title: "Archivo actualizado", description: "El nombre del archivo se ha actualizado." });
+      refetchAttachments();
+      setEditingAttachmentId(null);
+      setEditingAttachmentName("");
+    },
+    onError: (error) => {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
+    },
+  });
+
+  const deleteAttachmentMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("DELETE", `/api/attachments/${id}`);
+    },
+    onSuccess: () => {
+      toast({ title: "Archivo eliminado", description: "El archivo adjunto se ha eliminado." });
+      refetchAttachments();
     },
     onError: (error) => {
       toast({ title: "Error", description: error.message, variant: "destructive" });
@@ -102,6 +144,30 @@ export function EditMinuteDialog({ minute, isOpen, onClose, projects }: EditMinu
         setProjectName(project.name);
       }
     }
+  };
+
+  const getAttachmentIcon = (type: string) => {
+    switch (type) {
+      case "image": return <Image className="h-4 w-4 text-muted-foreground" />;
+      case "link": return <LinkIcon className="h-4 w-4 text-muted-foreground" />;
+      default: return <File className="h-4 w-4 text-muted-foreground" />;
+    }
+  };
+
+  const handleStartEditAttachment = (attachment: Attachment) => {
+    setEditingAttachmentId(attachment.id);
+    setEditingAttachmentName(attachment.fileName);
+  };
+
+  const handleSaveAttachmentName = () => {
+    if (editingAttachmentId && editingAttachmentName.trim()) {
+      updateAttachmentMutation.mutate({ id: editingAttachmentId, fileName: editingAttachmentName.trim() });
+    }
+  };
+
+  const handleCancelEditAttachment = () => {
+    setEditingAttachmentId(null);
+    setEditingAttachmentName("");
   };
 
   return (
@@ -210,6 +276,81 @@ export function EditMinuteDialog({ minute, isOpen, onClose, projects }: EditMinu
               data-testid="textarea-edit-summary"
             />
           </div>
+
+          {attachments.length > 0 && (
+            <div className="space-y-2">
+              <Label>Archivos Adjuntos</Label>
+              <div className="space-y-2">
+                {attachments.map((attachment) => (
+                  <div 
+                    key={attachment.id} 
+                    className="flex items-center gap-2 p-2 rounded-md bg-muted/50 border"
+                  >
+                    {getAttachmentIcon(attachment.fileType)}
+                    {editingAttachmentId === attachment.id ? (
+                      <div className="flex-1 flex items-center gap-2">
+                        <Input
+                          value={editingAttachmentName}
+                          onChange={(e) => setEditingAttachmentName(e.target.value)}
+                          className="h-8 flex-1"
+                          onKeyDown={(e) => e.key === "Enter" && handleSaveAttachmentName()}
+                          data-testid={`input-edit-attachment-${attachment.id}`}
+                        />
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-7 w-7"
+                          onClick={handleSaveAttachmentName}
+                          disabled={updateAttachmentMutation.isPending}
+                        >
+                          {updateAttachmentMutation.isPending ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Check className="h-3 w-3" />
+                          )}
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-7 w-7"
+                          onClick={handleCancelEditAttachment}
+                        >
+                          <X className="h-3 w-3" />
+                        </Button>
+                      </div>
+                    ) : (
+                      <>
+                        <span className="flex-1 text-sm truncate">{attachment.fileName}</span>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-7 w-7"
+                          onClick={() => handleStartEditAttachment(attachment)}
+                          data-testid={`button-edit-attachment-${attachment.id}`}
+                        >
+                          <Pencil className="h-3 w-3" />
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-7 w-7 text-destructive hover:text-destructive"
+                          onClick={() => deleteAttachmentMutation.mutate(attachment.id)}
+                          disabled={deleteAttachmentMutation.isPending}
+                          data-testid={`button-delete-attachment-${attachment.id}`}
+                        >
+                          {deleteAttachmentMutation.isPending ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3 w-3" />
+                          )}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         <DialogFooter>
