@@ -313,6 +313,29 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
     }
   });
 
+  app.post("/api/attachments", async (req, res) => {
+    try {
+      const { meetingMinutesId, fileName, fileType, fileUrl, fileSize } = req.body;
+
+      if (!meetingMinutesId || !fileName || !fileType) {
+        return res.status(400).json({ error: "meetingMinutesId, fileName, and fileType are required" });
+      }
+
+      const attachment = await storage.createAttachment({
+        meetingMinutesId,
+        fileName,
+        fileType,
+        fileUrl: fileUrl || null,
+        fileSize: fileSize || null,
+      });
+
+      res.status(201).json(attachment);
+    } catch (error) {
+      console.error("Error creating attachment:", error);
+      res.status(500).json({ error: "Failed to create attachment" });
+    }
+  });
+
   app.patch("/api/attachments/:id", async (req, res) => {
     try {
       const id = parseInt(req.params.id);
