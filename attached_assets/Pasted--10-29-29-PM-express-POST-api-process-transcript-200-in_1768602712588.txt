@@ -1,0 +1,102 @@
+
+10:29:29 PM [express] POST /api/process-transcript 200 in 7275ms :: {"title":"Objetivos y alcance del plan de pruebas de compatibilidad para archivos ZIP","meetingDate":"2026-01-16","attendees":[],"summary":"La reunión se centró en definir el objetivo general y el alcance preliminar de un plan de pruebas para archivos ZIP. Se acordó como objetivo validar la integridad de archivos y la compatibilidad entre sistemas operativos (Windows, macOS, Linux) y herramientas, cubrir formatos y variantes (Deflate, ZIP64), manejar archivos grandes y estructuras de carpetas anidadas, asegurar la correcta codificación de nombres (UTF-8 y acentos), preservar metadatos (fechas y permisos), evaluar cifrado y uso de contraseñas, medir rendimiento y emplear checksums/hashes para verificación. En cuanto al alcance, se incluirán operaciones de compresión y descompresión, límites de tamaño y número de archivos, rutas largas, detección y manejo de errores comunes (archivos corruptos, contraseñas incorrectas, espacio insuficiente), y validación de compatibilidad cruzada. Se revisaron herramientas candidatas: utilidades nativas (zip/unzip), 7-Zip, WinZip y librerías de desarrollo (por ejemplo, Python zipfile) para automatizar pruebas. Como decisión principal, se definió el tema central de la iniciativa y el objetivo de elaborar una batería de pruebas sistemática para evaluar compatibilidad e integridad de archivos ZIP. Próximos pasos: (1) elaborar una lista de casos de prueba priorizados (compatibilidad, cifrado, archivos grandes, rutas y caracteres especiales), (2) seleccionar y estandarizar las herramientas a utilizar, (3) preparar un entorno de prueba en al menos dos sistemas operativos, (4) establecer criterios de aceptación (extracción sin errores, coincidencia de hashes, preservación de estructura y metadatos), y (5) calendarizar una sesión piloto y documentar resultados y hallazgos.","projectSuggestion":"Plan de pruebas sistemático de compatibilidad e integridad para archivos ZIP"}
+2026-01-16 16:29:43.16
+f4816d90
+User
+at async vv.createMeetingMinutes (/home/runner/workspace/dist/index.cjs:72:101283)
+2026-01-16 16:29:43.16
+f4816d90
+User
+where: undefined,
+2026-01-16 16:29:43.16
+f4816d90
+User
+routine: 'ExecConstraints'
+2026-01-16 16:29:43.16
+f4816d90
+User
+Error creating meeting minutes: error: null value in column "user_id" of relation "meeting_minutes" violates not-null constraint
+2026-01-16 16:29:43.16
+f4816d90
+User
+table: 'meeting_minutes',
+2026-01-16 16:29:43.16
+f4816d90
+User
+constraint: undefined,
+2026-01-16 16:29:43.16
+f4816d90
+User
+code: '23502',
+2026-01-16 16:29:43.16
+f4816d90
+User
+internalPosition: undefined,
+2026-01-16 16:29:43.16
+f4816d90
+User
+internalQuery: undefined,
+2026-01-16 16:29:43.16
+f4816d90
+User
+at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+2026-01-16 16:29:43.16
+f4816d90
+User
+at async /home/runner/workspace/dist/index.cjs:72:97343
+2026-01-16 16:29:43.16
+f4816d90
+User
+file: 'execMain.c',
+2026-01-16 16:29:43.16
+f4816d90
+User
+severity: 'ERROR',
+2026-01-16 16:29:43.16
+f4816d90
+User
+at async /home/runner/workspace/dist/index.cjs:103:1295 {
+2026-01-16 16:29:43.16
+f4816d90
+User
+hint: undefined,
+2026-01-16 16:29:43.16
+f4816d90
+User
+at /home/runner/workspace/dist/index.cjs:64:13330
+2026-01-16 16:29:43.16
+f4816d90
+User
+detail: 'Failing row contains (9, 2026-01-16 00:00:00, Objetivos y alcance del plan de pruebas de compatibilidad para a..., 1, Proyecto General, {}, La reunión se centró en definir el objetivo general y el alcan..., Tema principal: pruebas de archivos ZIP. Se acordó enfocar la r..., 2026-01-16 22:29:43.099024, null, null, null, null, null, null).',
+2026-01-16 16:29:43.16
+f4816d90
+User
+length: 530,
+2026-01-16 16:29:43.16
+f4816d90
+User
+}
+2026-01-16 16:29:43.16
+f4816d90
+User
+column: 'user_id',
+2026-01-16 16:29:43.16
+f4816d90
+User
+line: '2067',
+2026-01-16 16:29:43.16
+f4816d90
+User
+dataType: undefined,
+2026-01-16 16:29:43.16
+f4816d90
+User
+position: undefined,
+2026-01-16 16:29:43.16
+f4816d90
+User
+schema: 'public',
+2026-01-16 16:29:43.16
+f4816d90
+User
+10:29:43 PM [express] POST /api/meeting-minutes 500 in 793ms :: {"error":"Failed to create meeting minutes"}
