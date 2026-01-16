@@ -261,8 +261,9 @@ Tu tarea es analizar el texto proporcionado y extraer la siguiente información 
 
 Responde SOLO con el JSON, sin explicaciones adicionales.`;
 
+      const model = "gpt-4o";
       const response = await openai.chat.completions.create({
-        model: "gpt-4o",
+        model,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: `Procesa la siguiente transcripción${fileName ? ` del archivo "${fileName}"` : ""}:\n\n${transcript}` }
@@ -277,7 +278,25 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
       }
 
       const result = JSON.parse(content);
-      res.json(result);
+
+      // Calculate cost based on token usage (GPT-4o pricing: $5/1M input, $15/1M output)
+      const usage = response.usage;
+      let aiUsage = null;
+      if (usage) {
+        const promptTokens = usage.prompt_tokens;
+        const completionTokens = usage.completion_tokens;
+        const totalTokens = usage.total_tokens;
+        const costUsd = (promptTokens * 5 / 1000000) + (completionTokens * 15 / 1000000);
+        aiUsage = {
+          model,
+          promptTokens,
+          completionTokens,
+          totalTokens,
+          costUsd: Math.round(costUsd * 1000000) / 1000000, // Round to 6 decimal places
+        };
+      }
+
+      res.json({ ...result, aiUsage });
     } catch (error) {
       console.error("Error processing transcript:", error);
       res.status(500).json({ error: "Failed to process transcript" });
@@ -326,7 +345,8 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
         attendees, 
         summary, 
         originalTranscript,
-        attachments 
+        attachments,
+        aiUsage
       } = req.body;
 
       if (!title || !meetingDate || !summary) {
@@ -342,6 +362,11 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
         summary,
         originalTranscript: originalTranscript || null,
         userId,
+        aiModel: aiUsage?.model || null,
+        promptTokens: aiUsage?.promptTokens || null,
+        completionTokens: aiUsage?.completionTokens || null,
+        totalTokens: aiUsage?.totalTokens || null,
+        costUsd: aiUsage?.costUsd?.toString() || null,
       });
 
       if (attachments && Array.isArray(attachments)) {
