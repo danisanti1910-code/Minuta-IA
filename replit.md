@@ -61,7 +61,11 @@ Preferred communication style: Simple, everyday language.
 ### AI Services
 - **OpenAI API**: Used for processing meeting transcripts and extracting structured data
   - Configured via `AI_INTEGRATIONS_OPENAI_API_KEY` and `AI_INTEGRATIONS_OPENAI_BASE_URL` environment variables
-  - Supports text, audio, and image generation through Replit AI Integrations modules
+  - Uses GPT-4o model for transcript processing
+  - **Cost Tracking**: Each processed minute stores token usage and cost in USD
+    - Pricing: $5/1M input tokens, $15/1M output tokens (GPT-4o rates)
+    - Fields stored: aiModel, promptTokens, completionTokens, totalTokens, costUsd
+    - Cost displayed in minutes table and included in Excel exports
 
 ### Database
 - **PostgreSQL**: Primary data store
