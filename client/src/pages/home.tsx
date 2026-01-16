@@ -7,7 +7,7 @@ import { MeetingForm } from "@/components/meeting-form";
 import { ExcelPreview } from "@/components/excel-preview";
 import { EditMinuteDialog } from "@/components/edit-minute-dialog";
 import { Button } from "@/components/ui/button";
-import { Loader2, FileSpreadsheet, Plus, Save } from "lucide-react";
+import { Loader2, FileSpreadsheet, Plus, Save, FolderDown } from "lucide-react";
 import type { Project, MeetingMinutes, MeetingMinutesResponse } from "@shared/schema";
 
 export interface FormData {
@@ -199,13 +199,60 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
       URL.revokeObjectURL(url);
 
       toast({
-        title: "Descarga completada",
-        description: `Se descargaron ${idsToDownload.length} minutas en el archivo Excel.`,
+        title: "Excel descargado",
+        description: "El archivo Excel se ha descargado correctamente.",
       });
     } catch (error) {
       toast({
-        title: "Error al descargar",
+        title: "Error",
         description: "No se pudo descargar el archivo Excel.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleDownloadFiles = async () => {
+    const idsToDownload = selectedMinuteIds.length > 0 ? selectedMinuteIds : savedMinutes.map(m => m.id);
+    
+    if (idsToDownload.length === 0) {
+      toast({
+        title: "Sin minutas",
+        description: "Guarda al menos una minuta para poder descargar archivos.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    try {
+      const res = await fetch("/api/attachments/download-zip", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: idsToDownload }),
+      });
+      
+      if (!res.ok) {
+        const error = await res.json();
+        throw new Error(error.error || "Failed to download");
+      }
+      
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `archivos-adjuntos-${new Date().toISOString().split("T")[0]}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      toast({
+        title: "Archivos descargados",
+        description: "El archivo ZIP se ha descargado correctamente.",
+      });
+    } catch (error: any) {
+      toast({
+        title: "Sin archivos",
+        description: error.message || "No hay archivos adjuntos para descargar.",
         variant: "destructive",
       });
     }
@@ -319,6 +366,15 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
                   <FileSpreadsheet className="h-4 w-4 mr-2" />
                   Descargar Excel {selectedMinuteIds.length > 0 ? `(${selectedMinuteIds.length})` : `(${savedMinutes.length})`}
                 </Button>
+                <Button
+                  variant="outline"
+                  onClick={handleDownloadFiles}
+                  disabled={savedMinutes.length === 0}
+                  data-testid="button-download-files"
+                >
+                  <FolderDown className="h-4 w-4 mr-2" />
+                  Descargar archivos
+                </Button>
               </div>
             )}
             
@@ -364,6 +420,15 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
                 >
                   <FileSpreadsheet className="h-4 w-4 mr-2" />
                   Descargar Excel
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={handleDownloadFiles}
+                  className="sm:w-auto w-full"
+                  data-testid="button-download-files-footer"
+                >
+                  <FolderDown className="h-4 w-4 mr-2" />
+                  Descargar archivos
                 </Button>
               </div>
             </div>

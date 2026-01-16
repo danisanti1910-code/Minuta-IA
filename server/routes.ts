@@ -5,6 +5,7 @@ import OpenAI from "openai";
 import ExcelJS from "exceljs";
 import multer from "multer";
 import * as pdfParse from "pdf-parse";
+import archiver from "archiver";
 import { insertProjectSchema, insertMeetingMinutesSchema, processTranscriptRequestSchema } from "@shared/schema";
 import { fromZodError } from "zod-validation-error";
 
@@ -312,6 +313,61 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
     }
   });
 
+  app.post("/api/attachments", async (req, res) => {
+    try {
+      const { meetingMinutesId, fileName, fileType, fileUrl, fileSize } = req.body;
+
+      if (!meetingMinutesId || !fileName || !fileType) {
+        return res.status(400).json({ error: "meetingMinutesId, fileName, and fileType are required" });
+      }
+
+      const attachment = await storage.createAttachment({
+        meetingMinutesId,
+        fileName,
+        fileType,
+        fileUrl: fileUrl || null,
+        fileSize: fileSize || null,
+      });
+
+      res.status(201).json(attachment);
+    } catch (error) {
+      console.error("Error creating attachment:", error);
+      res.status(500).json({ error: "Failed to create attachment" });
+    }
+  });
+
+  app.post("/api/attachments/upload", upload.single("file"), async (req, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: "No file uploaded" });
+      }
+
+      const meetingMinutesId = parseInt(req.body.meetingMinutesId);
+      if (!meetingMinutesId || isNaN(meetingMinutesId)) {
+        return res.status(400).json({ error: "meetingMinutesId is required" });
+      }
+
+      const fileBuffer = req.file.buffer;
+      const fileName = req.body.customName || req.file.originalname;
+      const fileType = req.file.mimetype.startsWith("image/") ? "image" : "file";
+      const base64Data = fileBuffer.toString("base64");
+      const fileUrl = `data:${req.file.mimetype};base64,${base64Data}`;
+
+      const attachment = await storage.createAttachment({
+        meetingMinutesId,
+        fileName,
+        fileType,
+        fileUrl,
+        fileSize: req.file.size,
+      });
+
+      res.status(201).json(attachment);
+    } catch (error) {
+      console.error("Error uploading attachment:", error);
+      res.status(500).json({ error: "Failed to upload attachment" });
+    }
+  });
+
   app.patch("/api/attachments/:id", async (req, res) => {
     try {
       const id = parseInt(req.params.id);
@@ -342,6 +398,69 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
     } catch (error) {
       console.error("Error deleting attachment:", error);
       res.status(500).json({ error: "Failed to delete attachment" });
+    }
+  });
+
+  app.post("/api/attachments/download-zip", async (req, res) => {
+    try {
+      const { ids } = req.body;
+      
+      if (!ids || !Array.isArray(ids) || ids.length === 0) {
+        return res.status(400).json({ error: "No meeting minutes IDs provided" });
+      }
+
+      const allAttachments: { fileName: string; fileUrl: string | null; fileType: string }[] = [];
+      
+      for (const id of ids) {
+        const attachments = await storage.getAttachmentsByMeetingId(id);
+        for (const att of attachments) {
+          if (att.fileUrl && att.fileType !== "link") {
+            allAttachments.push({
+              fileName: att.fileName,
+              fileUrl: att.fileUrl,
+              fileType: att.fileType,
+            });
+          }
+        }
+      }
+
+      if (allAttachments.length === 0) {
+        return res.status(404).json({ error: "No hay archivos para descargar" });
+      }
+
+      res.setHeader("Content-Type", "application/zip");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="archivos-adjuntos-${new Date().toISOString().split("T")[0]}.zip"`
+      );
+
+      const archive = archiver("zip", { zlib: { level: 9 } });
+      
+      archive.on("error", (err) => {
+        console.error("Archiver error:", err);
+        res.status(500).end();
+      });
+
+      archive.pipe(res);
+
+      for (const att of allAttachments) {
+        if (att.fileUrl) {
+          try {
+            const response = await fetch(att.fileUrl);
+            if (response.ok) {
+              const buffer = await response.arrayBuffer();
+              archive.append(Buffer.from(buffer), { name: att.fileName });
+            }
+          } catch (err) {
+            console.error(`Failed to fetch ${att.fileName}:`, err);
+          }
+        }
+      }
+
+      await archive.finalize();
+    } catch (error) {
+      console.error("Error creating ZIP:", error);
+      res.status(500).json({ error: "Failed to create ZIP file" });
     }
   });
 

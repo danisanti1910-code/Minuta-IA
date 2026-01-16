@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -18,7 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { CalendarIcon, X, Loader2, Plus, File, Image, Link as LinkIcon, Pencil, Trash2, Check } from "lucide-react";
+import { CalendarIcon, X, Loader2, Plus, File, Image, Link as LinkIcon, Pencil, Trash2, Check, Upload } from "lucide-react";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { cn } from "@/lib/utils";
@@ -42,6 +42,10 @@ export function EditMinuteDialog({ minute, isOpen, onClose, projects }: EditMinu
   const [attendeeInput, setAttendeeInput] = useState("");
   const [editingAttachmentId, setEditingAttachmentId] = useState<number | null>(null);
   const [editingAttachmentName, setEditingAttachmentName] = useState("");
+  const [showAddLink, setShowAddLink] = useState(false);
+  const [newLinkUrl, setNewLinkUrl] = useState("");
+  const [isUploadingFile, setIsUploadingFile] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { data: attachments = [], refetch: refetchAttachments } = useQuery<Attachment[]>({
     queryKey: ["/api/attachments", minute?.id],
@@ -110,6 +114,22 @@ export function EditMinuteDialog({ minute, isOpen, onClose, projects }: EditMinu
     },
   });
 
+  const addAttachmentMutation = useMutation({
+    mutationFn: async (data: { meetingMinutesId: number; fileName: string; fileType: string; fileUrl?: string; fileSize?: number }) => {
+      const res = await apiRequest("POST", "/api/attachments", data);
+      return res.json() as Promise<Attachment>;
+    },
+    onSuccess: () => {
+      toast({ title: "Archivo agregado", description: "El archivo adjunto se ha agregado." });
+      refetchAttachments();
+      setShowAddLink(false);
+      setNewLinkUrl("");
+    },
+    onError: (error) => {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
+    },
+  });
+
   const handleSave = () => {
     updateMutation.mutate({
       meetingDate: meetingDate.toISOString(),
@@ -168,6 +188,59 @@ export function EditMinuteDialog({ minute, isOpen, onClose, projects }: EditMinu
   const handleCancelEditAttachment = () => {
     setEditingAttachmentId(null);
     setEditingAttachmentName("");
+  };
+
+  const handleAddLink = () => {
+    if (!minute || !newLinkUrl.trim()) return;
+    
+    try {
+      const url = new URL(newLinkUrl.trim().startsWith("http") ? newLinkUrl.trim() : `https://${newLinkUrl.trim()}`);
+      addAttachmentMutation.mutate({
+        meetingMinutesId: minute.id,
+        fileName: url.hostname,
+        fileType: "link",
+        fileUrl: url.href,
+      });
+    } catch {
+      toast({
+        title: "URL invalida",
+        description: "Por favor ingresa una URL valida (ej: https://ejemplo.com)",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!minute || !e.target.files || e.target.files.length === 0) return;
+
+    const file = e.target.files[0];
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("meetingMinutesId", minute.id.toString());
+
+    setIsUploadingFile(true);
+    try {
+      const res = await fetch("/api/attachments/upload", {
+        method: "POST",
+        body: formData,
+      });
+
+      if (!res.ok) throw new Error("Failed to upload file");
+
+      toast({ title: "Archivo subido", description: `${file.name} se agregó correctamente.` });
+      refetchAttachments();
+    } catch (error) {
+      toast({
+        title: "Error al subir archivo",
+        description: "No se pudo subir el archivo. Intenta de nuevo.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsUploadingFile(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+    }
   };
 
   return (
@@ -277,9 +350,9 @@ export function EditMinuteDialog({ minute, isOpen, onClose, projects }: EditMinu
             />
           </div>
 
-          {attachments.length > 0 && (
-            <div className="space-y-2">
-              <Label>Archivos Adjuntos</Label>
+          <div className="space-y-2">
+            <Label>Archivos Adjuntos</Label>
+            {attachments.length > 0 && (
               <div className="space-y-2">
                 {attachments.map((attachment) => (
                   <div 
@@ -349,8 +422,76 @@ export function EditMinuteDialog({ minute, isOpen, onClose, projects }: EditMinu
                   </div>
                 ))}
               </div>
+            )}
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv"
+              onChange={handleFileUpload}
+              className="hidden"
+              data-testid="input-file-upload-edit"
+            />
+
+            <div className="flex gap-2 flex-wrap">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isUploadingFile}
+                data-testid="button-upload-file-edit"
+              >
+                {isUploadingFile ? (
+                  <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                ) : (
+                  <Upload className="h-3 w-3 mr-1" />
+                )}
+                Subir archivo
+              </Button>
+
+              {!showAddLink ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowAddLink(true)}
+                  data-testid="button-add-link-edit"
+                >
+                  <Plus className="h-3 w-3 mr-1" />
+                  Agregar enlace
+                </Button>
+              ) : (
+                <div className="flex-1 flex items-center gap-2">
+                  <Input
+                    value={newLinkUrl}
+                    onChange={(e) => setNewLinkUrl(e.target.value)}
+                    placeholder="https://ejemplo.com"
+                    className="h-8 flex-1"
+                    onKeyDown={(e) => e.key === "Enter" && handleAddLink()}
+                    data-testid="input-new-link-url-edit"
+                  />
+                  <Button
+                    size="sm"
+                    onClick={handleAddLink}
+                    disabled={addAttachmentMutation.isPending || !newLinkUrl.trim()}
+                    data-testid="button-confirm-add-link"
+                  >
+                    {addAttachmentMutation.isPending ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Check className="h-3 w-3" />
+                    )}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => { setShowAddLink(false); setNewLinkUrl(""); }}
+                  >
+                    <X className="h-3 w-3" />
+                  </Button>
+                </div>
+              )}
             </div>
-          )}
+          </div>
         </div>
 
         <DialogFooter>
