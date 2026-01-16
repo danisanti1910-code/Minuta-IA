@@ -31,15 +31,30 @@ Preferred communication style: Simple, everyday language.
 - **Database**: PostgreSQL with Drizzle ORM
 - **Schema Location**: `shared/schema.ts` contains all table definitions
 - **Tables**:
-  - `projects`: Meeting categories/folders
-  - `meeting_minutes`: Core meeting data with attendees, summary, transcript
+  - `users`: User accounts with bcrypt-hashed passwords
+  - `sessions`: Session storage for authentication (optional - express-session handles in-memory)
+  - `projects`: Meeting categories/folders (user-scoped via userId)
+  - `meeting_minutes`: Core meeting data with attendees, summary, transcript (user-scoped via userId)
   - `attachments`: Files, links, and images associated with meetings
   - `conversations` and `messages`: Chat functionality for AI integrations
 
+### Authentication System
+- **Password Security**: Bcrypt with 10 rounds for password hashing
+- **Session Management**: express-session with HTTP-only cookies
+- **Session Duration**: 7 days
+- **User Isolation**: All projects and meeting minutes are scoped to the authenticated user via userId
+- **Protected Routes**: All API routes (except auth endpoints) require authentication via requireAuth middleware
+- **Auth Endpoints**:
+  - `POST /api/auth/register` - Create new user account
+  - `POST /api/auth/login` - Authenticate user
+  - `POST /api/auth/logout` - End user session
+  - `GET /api/auth/me` - Get current user info
+
 ### Key Design Patterns
 - **Shared Types**: TypeScript types and Zod schemas shared between client and server via `@shared/*` path alias
-- **In-Memory Fallback**: `MemStorage` class provides storage interface that can work without database
+- **DatabaseStorage**: PostgreSQL-backed storage with user-scoped queries
 - **Component Organization**: Feature components in `client/src/components/`, UI primitives in `client/src/components/ui/`
+- **Auth Context**: React context for managing authentication state across the frontend
 
 ## External Dependencies
 
