@@ -338,11 +338,6 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
 
   app.post("/api/attachments/upload", upload.single("file"), async (req: any, res) => {
     try {
-      const userId = req.session?.userId;
-      if (!userId) {
-        return res.status(401).json({ error: "No autenticado" });
-      }
-
       const file = req.file;
       const meetingMinutesId = parseInt(req.body.meetingMinutesId);
 
@@ -454,13 +449,22 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
       for (const att of allAttachments) {
         if (att.fileUrl) {
           try {
-            const response = await fetch(att.fileUrl);
-            if (response.ok) {
-              const buffer = await response.arrayBuffer();
-              archive.append(Buffer.from(buffer), { name: att.fileName });
+            if (att.fileUrl.startsWith("data:")) {
+              const matches = att.fileUrl.match(/^data:([^;]+);base64,(.+)$/);
+              if (matches) {
+                const base64Data = matches[2];
+                const buffer = Buffer.from(base64Data, "base64");
+                archive.append(buffer, { name: att.fileName });
+              }
+            } else {
+              const response = await fetch(att.fileUrl);
+              if (response.ok) {
+                const buffer = await response.arrayBuffer();
+                archive.append(Buffer.from(buffer), { name: att.fileName });
+              }
             }
           } catch (err) {
-            console.error(`Failed to fetch ${att.fileName}:`, err);
+            console.error(`Failed to process ${att.fileName}:`, err);
           }
         }
       }
