@@ -2,177 +2,206 @@ import {
   type User, type InsertUser,
   type Project, type InsertProject,
   type MeetingMinutes, type InsertMeetingMinutes,
-  type Attachment, type InsertAttachment,
-  type Session,
-  users, projects, meetingMinutes, attachments, sessions
+  type Attachment, type InsertAttachment
 } from "@shared/schema";
-import { db } from "./db";
-import { eq, desc, and } from "drizzle-orm";
 import { randomUUID } from "crypto";
 
 export interface IStorage {
-  // User methods
   getUser(id: string): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
   
-  // Session methods
-  createSession(userId: string): Promise<Session>;
-  getSession(sessionId: string): Promise<Session | undefined>;
-  deleteSession(sessionId: string): Promise<void>;
-  deleteUserSessions(userId: string): Promise<void>;
-  
-  // Project methods (user-scoped)
-  getAllProjects(userId: string): Promise<Project[]>;
-  getProject(id: number, userId: string): Promise<Project | undefined>;
+  getAllProjects(): Promise<Project[]>;
+  getProject(id: number): Promise<Project | undefined>;
   createProject(project: InsertProject): Promise<Project>;
-  updateProject(id: number, userId: string, project: Partial<InsertProject>): Promise<Project | undefined>;
-  deleteProject(id: number, userId: string): Promise<boolean>;
-  getMinutesByProjectId(projectId: number, userId: string): Promise<MeetingMinutes[]>;
+  updateProject(id: number, project: Partial<InsertProject>): Promise<Project | undefined>;
+  deleteProject(id: number): Promise<boolean>;
+  getMinutesByProjectId(projectId: number): Promise<MeetingMinutes[]>;
   
-  // Meeting minutes methods (user-scoped)
-  getAllMeetingMinutes(userId: string): Promise<MeetingMinutes[]>;
-  getMeetingMinutes(id: number, userId: string): Promise<MeetingMinutes | undefined>;
+  getAllMeetingMinutes(): Promise<MeetingMinutes[]>;
+  getMeetingMinutes(id: number): Promise<MeetingMinutes | undefined>;
   createMeetingMinutes(minutes: InsertMeetingMinutes): Promise<MeetingMinutes>;
-  updateMeetingMinutes(id: number, userId: string, minutes: Partial<InsertMeetingMinutes>): Promise<MeetingMinutes | undefined>;
-  deleteMeetingMinutes(id: number, userId: string): Promise<boolean>;
+  updateMeetingMinutes(id: number, minutes: Partial<InsertMeetingMinutes>): Promise<MeetingMinutes | undefined>;
+  deleteMeetingMinutes(id: number): Promise<boolean>;
   
-  // Attachment methods
   getAttachmentsByMeetingId(meetingMinutesId: number): Promise<Attachment[]>;
-  getAttachment(id: number): Promise<Attachment | undefined>;
   createAttachment(attachment: InsertAttachment): Promise<Attachment>;
   updateAttachment(id: number, data: Partial<InsertAttachment>): Promise<Attachment | undefined>;
   deleteAttachment(id: number): Promise<void>;
 }
 
-export class DatabaseStorage implements IStorage {
-  // User methods
+export class MemStorage implements IStorage {
+  private users: Map<string, User>;
+  private projects: Map<number, Project>;
+  private meetingMinutes: Map<number, MeetingMinutes>;
+  private attachments: Map<number, Attachment>;
+  private projectIdCounter: number;
+  private minutesIdCounter: number;
+  private attachmentIdCounter: number;
+
+  constructor() {
+    this.users = new Map();
+    this.projects = new Map();
+    this.meetingMinutes = new Map();
+    this.attachments = new Map();
+    this.projectIdCounter = 1;
+    this.minutesIdCounter = 1;
+    this.attachmentIdCounter = 1;
+
+    this.projects.set(1, { id: 1, name: "Proyecto General", createdAt: new Date() });
+    this.projects.set(2, { id: 2, name: "Desarrollo Web", createdAt: new Date() });
+    this.projects.set(3, { id: 3, name: "Marketing Digital", createdAt: new Date() });
+    this.projectIdCounter = 4;
+  }
+
   async getUser(id: string): Promise<User | undefined> {
-    const result = await db.select().from(users).where(eq(users.id, id));
-    return result[0];
+    return this.users.get(id);
   }
 
   async getUserByUsername(username: string): Promise<User | undefined> {
-    const result = await db.select().from(users).where(eq(users.username, username));
-    return result[0];
+    return Array.from(this.users.values()).find(
+      (user) => user.username === username,
+    );
   }
 
   async createUser(insertUser: InsertUser): Promise<User> {
-    const result = await db.insert(users).values(insertUser).returning();
-    return result[0];
+    const id = randomUUID();
+    const user: User = { ...insertUser, id };
+    this.users.set(id, user);
+    return user;
   }
 
-  // Session methods
-  async createSession(userId: string): Promise<Session> {
-    const expiresAt = new Date();
-    expiresAt.setDate(expiresAt.getDate() + 7); // 7 days expiry
-    const result = await db.insert(sessions).values({ userId, expiresAt }).returning();
-    return result[0];
+  async getAllProjects(): Promise<Project[]> {
+    return Array.from(this.projects.values()).sort((a, b) => 
+      b.createdAt.getTime() - a.createdAt.getTime()
+    );
   }
 
-  async getSession(sessionId: string): Promise<Session | undefined> {
-    const result = await db.select().from(sessions).where(eq(sessions.id, sessionId));
-    const session = result[0];
-    if (session && session.expiresAt < new Date()) {
-      await this.deleteSession(sessionId);
-      return undefined;
-    }
-    return session;
-  }
-
-  async deleteSession(sessionId: string): Promise<void> {
-    await db.delete(sessions).where(eq(sessions.id, sessionId));
-  }
-
-  async deleteUserSessions(userId: string): Promise<void> {
-    await db.delete(sessions).where(eq(sessions.userId, userId));
-  }
-
-  // Project methods (user-scoped)
-  async getAllProjects(userId: string): Promise<Project[]> {
-    return db.select().from(projects).where(eq(projects.userId, userId)).orderBy(desc(projects.createdAt));
-  }
-
-  async getProject(id: number, userId: string): Promise<Project | undefined> {
-    const result = await db.select().from(projects).where(and(eq(projects.id, id), eq(projects.userId, userId)));
-    return result[0];
+  async getProject(id: number): Promise<Project | undefined> {
+    return this.projects.get(id);
   }
 
   async createProject(insertProject: InsertProject): Promise<Project> {
-    const result = await db.insert(projects).values(insertProject).returning();
-    return result[0];
+    const id = this.projectIdCounter++;
+    const project: Project = { 
+      ...insertProject, 
+      id,
+      createdAt: new Date()
+    };
+    this.projects.set(id, project);
+    return project;
   }
 
-  async updateProject(id: number, userId: string, updates: Partial<InsertProject>): Promise<Project | undefined> {
-    const result = await db.update(projects).set(updates).where(and(eq(projects.id, id), eq(projects.userId, userId))).returning();
-    return result[0];
+  async updateProject(id: number, updates: Partial<InsertProject>): Promise<Project | undefined> {
+    const existing = this.projects.get(id);
+    if (!existing) return undefined;
+
+    const updated: Project = {
+      ...existing,
+      ...updates,
+    };
+    this.projects.set(id, updated);
+    return updated;
   }
 
-  async deleteProject(id: number, userId: string): Promise<boolean> {
-    const result = await db.delete(projects).where(and(eq(projects.id, id), eq(projects.userId, userId))).returning();
-    return result.length > 0;
+  async deleteProject(id: number): Promise<boolean> {
+    const exists = this.projects.has(id);
+    if (!exists) return false;
+    
+    this.projects.delete(id);
+    return true;
   }
 
-  async getMinutesByProjectId(projectId: number, userId: string): Promise<MeetingMinutes[]> {
-    return db.select().from(meetingMinutes).where(and(eq(meetingMinutes.projectId, projectId), eq(meetingMinutes.userId, userId))).orderBy(desc(meetingMinutes.createdAt));
+  async getMinutesByProjectId(projectId: number): Promise<MeetingMinutes[]> {
+    return Array.from(this.meetingMinutes.values())
+      .filter(m => m.projectId === projectId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
-  // Meeting minutes methods (user-scoped)
-  async getAllMeetingMinutes(userId: string): Promise<MeetingMinutes[]> {
-    return db.select().from(meetingMinutes).where(eq(meetingMinutes.userId, userId)).orderBy(desc(meetingMinutes.createdAt));
+  async getAllMeetingMinutes(): Promise<MeetingMinutes[]> {
+    return Array.from(this.meetingMinutes.values()).sort((a, b) => 
+      b.createdAt.getTime() - a.createdAt.getTime()
+    );
   }
 
-  async getMeetingMinutes(id: number, userId: string): Promise<MeetingMinutes | undefined> {
-    const result = await db.select().from(meetingMinutes).where(and(eq(meetingMinutes.id, id), eq(meetingMinutes.userId, userId)));
-    return result[0];
+  async getMeetingMinutes(id: number): Promise<MeetingMinutes | undefined> {
+    return this.meetingMinutes.get(id);
   }
 
   async createMeetingMinutes(insertMinutes: InsertMeetingMinutes): Promise<MeetingMinutes> {
-    const result = await db.insert(meetingMinutes).values({
+    const id = this.minutesIdCounter++;
+    const minutes: MeetingMinutes = {
       ...insertMinutes,
+      id,
+      createdAt: new Date(),
       meetingDate: new Date(insertMinutes.meetingDate),
-    }).returning();
-    return result[0];
+      projectId: insertMinutes.projectId ?? null,
+      projectName: insertMinutes.projectName ?? null,
+      originalTranscript: insertMinutes.originalTranscript ?? null,
+    };
+    this.meetingMinutes.set(id, minutes);
+    return minutes;
   }
 
-  async updateMeetingMinutes(id: number, userId: string, updates: Partial<InsertMeetingMinutes>): Promise<MeetingMinutes | undefined> {
-    const updateData: Record<string, unknown> = { ...updates };
-    if (updates.meetingDate) {
-      updateData.meetingDate = new Date(updates.meetingDate);
+  async updateMeetingMinutes(id: number, updates: Partial<InsertMeetingMinutes>): Promise<MeetingMinutes | undefined> {
+    const existing = this.meetingMinutes.get(id);
+    if (!existing) return undefined;
+
+    const updated: MeetingMinutes = {
+      ...existing,
+      ...updates,
+      meetingDate: updates.meetingDate ? new Date(updates.meetingDate) : existing.meetingDate,
+    };
+    this.meetingMinutes.set(id, updated);
+    return updated;
+  }
+
+  async deleteMeetingMinutes(id: number): Promise<boolean> {
+    const exists = this.meetingMinutes.has(id);
+    if (!exists) return false;
+    
+    this.meetingMinutes.delete(id);
+    for (const [attId, att] of this.attachments) {
+      if (att.meetingMinutesId === id) {
+        this.attachments.delete(attId);
+      }
     }
-    const result = await db.update(meetingMinutes).set(updateData).where(and(eq(meetingMinutes.id, id), eq(meetingMinutes.userId, userId))).returning();
-    return result[0];
+    return true;
   }
 
-  async deleteMeetingMinutes(id: number, userId: string): Promise<boolean> {
-    await db.delete(attachments).where(eq(attachments.meetingMinutesId, id));
-    const result = await db.delete(meetingMinutes).where(and(eq(meetingMinutes.id, id), eq(meetingMinutes.userId, userId))).returning();
-    return result.length > 0;
-  }
-
-  // Attachment methods (not user-scoped, but accessed through user-scoped minutes)
   async getAttachmentsByMeetingId(meetingMinutesId: number): Promise<Attachment[]> {
-    return db.select().from(attachments).where(eq(attachments.meetingMinutesId, meetingMinutesId));
-  }
-
-  async getAttachment(id: number): Promise<Attachment | undefined> {
-    const result = await db.select().from(attachments).where(eq(attachments.id, id));
-    return result[0];
+    return Array.from(this.attachments.values())
+      .filter(att => att.meetingMinutesId === meetingMinutesId);
   }
 
   async createAttachment(insertAttachment: InsertAttachment): Promise<Attachment> {
-    const result = await db.insert(attachments).values(insertAttachment).returning();
-    return result[0];
+    const id = this.attachmentIdCounter++;
+    const attachment: Attachment = {
+      ...insertAttachment,
+      id,
+      createdAt: new Date(),
+      fileUrl: insertAttachment.fileUrl ?? null,
+      fileSize: insertAttachment.fileSize ?? null,
+    };
+    this.attachments.set(id, attachment);
+    return attachment;
   }
 
   async updateAttachment(id: number, data: Partial<InsertAttachment>): Promise<Attachment | undefined> {
-    const result = await db.update(attachments).set(data).where(eq(attachments.id, id)).returning();
-    return result[0];
+    const existing = this.attachments.get(id);
+    if (!existing) return undefined;
+
+    const updated: Attachment = {
+      ...existing,
+      ...data,
+    };
+    this.attachments.set(id, updated);
+    return updated;
   }
 
   async deleteAttachment(id: number): Promise<void> {
-    await db.delete(attachments).where(eq(attachments.id, id));
+    this.attachments.delete(id);
   }
 }
 
-export const storage = new DatabaseStorage();
+export const storage = new MemStorage();

@@ -107,7 +107,6 @@ export function ExcelPreview({ minutes, selectedIds, onSelectionChange, onDelete
                       <TableHead className="font-semibold min-w-32">Proyecto</TableHead>
                       <TableHead className="font-semibold min-w-40">Asistentes</TableHead>
                       <TableHead className="font-semibold min-w-64">Resumen</TableHead>
-                      <TableHead className="font-semibold min-w-20">Costo IA</TableHead>
                       <TableHead className="font-semibold w-20">Acciones</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -161,15 +160,6 @@ export function ExcelPreview({ minutes, selectedIds, onSelectionChange, onDelete
                           <p className="text-sm line-clamp-2 max-w-xs">
                             {minute.summary || "-"}
                           </p>
-                        </TableCell>
-                        <TableCell>
-                          {minute.costUsd ? (
-                            <span className="text-sm font-medium text-green-600 dark:text-green-400" data-testid={`text-cost-${minute.id}`}>
-                              ${parseFloat(minute.costUsd).toFixed(4)}
-                            </span>
-                          ) : (
-                            <span className="text-muted-foreground text-sm">-</span>
-                          )}
                         </TableCell>
                         <TableCell>
                           <div className="flex gap-1">

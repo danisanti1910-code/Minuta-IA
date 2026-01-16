@@ -1,13 +1,11 @@
-import type { Express, Request, Response, NextFunction } from "express";
+import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import OpenAI from "openai";
 import ExcelJS from "exceljs";
 import multer from "multer";
 import * as pdfParse from "pdf-parse";
-import archiver from "archiver";
-import bcrypt from "bcrypt";
-import { registerSchema, loginSchema, processTranscriptRequestSchema } from "@shared/schema";
+import { insertProjectSchema, insertMeetingMinutesSchema, processTranscriptRequestSchema } from "@shared/schema";
 import { fromZodError } from "zod-validation-error";
 
 const openai = new OpenAI({
@@ -17,134 +15,14 @@ const openai = new OpenAI({
 
 const upload = multer({ storage: multer.memoryStorage() });
 
-// Authentication middleware
-const requireAuth = async (req: Request, res: Response, next: NextFunction) => {
-  const userId = req.session?.userId;
-  if (!userId) {
-    return res.status(401).json({ error: "No autenticado" });
-  }
-  const user = await storage.getUser(userId);
-  if (!user) {
-    req.session.destroy(() => {});
-    return res.status(401).json({ error: "Usuario no encontrado" });
-  }
-  (req as any).userId = userId;
-  next();
-};
-
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
-
-  // ============ AUTH ROUTES ============
-
-  app.post("/api/auth/register", async (req, res) => {
+  
+  app.get("/api/projects", async (req, res) => {
     try {
-      const parsed = registerSchema.safeParse(req.body);
-      if (!parsed.success) {
-        return res.status(400).json({ error: fromZodError(parsed.error).message });
-      }
-
-      const { username, password } = parsed.data;
-
-      const existing = await storage.getUserByUsername(username);
-      if (existing) {
-        return res.status(400).json({ error: "El nombre de usuario ya existe" });
-      }
-
-      const hashedPassword = await bcrypt.hash(password, 10);
-      const user = await storage.createUser({ username, password: hashedPassword });
-
-      // Create default project for the user
-      await storage.createProject({ name: "Proyecto General", userId: user.id });
-
-      req.session.userId = user.id;
-
-      res.status(201).json({ 
-        id: user.id, 
-        username: user.username 
-      });
-    } catch (error) {
-      console.error("Error registering user:", error);
-      res.status(500).json({ error: "Error al registrar usuario" });
-    }
-  });
-
-  app.post("/api/auth/login", async (req, res) => {
-    try {
-      const parsed = loginSchema.safeParse(req.body);
-      if (!parsed.success) {
-        return res.status(400).json({ error: fromZodError(parsed.error).message });
-      }
-
-      const { username, password } = parsed.data;
-
-      const user = await storage.getUserByUsername(username);
-      if (!user) {
-        return res.status(401).json({ error: "Usuario o contraseña incorrectos" });
-      }
-
-      const validPassword = await bcrypt.compare(password, user.password);
-      if (!validPassword) {
-        return res.status(401).json({ error: "Usuario o contraseña incorrectos" });
-      }
-
-      req.session.userId = user.id;
-
-      res.json({ 
-        id: user.id, 
-        username: user.username 
-      });
-    } catch (error) {
-      console.error("Error logging in:", error);
-      res.status(500).json({ error: "Error al iniciar sesión" });
-    }
-  });
-
-  app.post("/api/auth/logout", async (req, res) => {
-    try {
-      req.session.destroy((err) => {
-        if (err) {
-          return res.status(500).json({ error: "Error al cerrar sesión" });
-        }
-        res.json({ success: true });
-      });
-    } catch (error) {
-      console.error("Error logging out:", error);
-      res.status(500).json({ error: "Error al cerrar sesión" });
-    }
-  });
-
-  app.get("/api/auth/me", async (req, res) => {
-    try {
-      const userId = req.session?.userId;
-      if (!userId) {
-        return res.status(401).json({ error: "No autenticado" });
-      }
-
-      const user = await storage.getUser(userId);
-      if (!user) {
-        req.session.destroy(() => {});
-        return res.status(401).json({ error: "Usuario no encontrado" });
-      }
-
-      res.json({ 
-        id: user.id, 
-        username: user.username 
-      });
-    } catch (error) {
-      console.error("Error getting user:", error);
-      res.status(500).json({ error: "Error al obtener usuario" });
-    }
-  });
-
-  // ============ PROJECT ROUTES (protected) ============
-
-  app.get("/api/projects", requireAuth, async (req, res) => {
-    try {
-      const userId = (req as any).userId;
-      const projects = await storage.getAllProjects(userId);
+      const projects = await storage.getAllProjects();
       res.json(projects);
     } catch (error) {
       console.error("Error fetching projects:", error);
@@ -152,14 +30,13 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/projects", requireAuth, async (req, res) => {
+  app.post("/api/projects", async (req, res) => {
     try {
-      const userId = (req as any).userId;
-      const { name } = req.body;
-      if (!name || typeof name !== "string") {
-        return res.status(400).json({ error: "Name is required" });
+      const parsed = insertProjectSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: fromZodError(parsed.error).message });
       }
-      const project = await storage.createProject({ name, userId });
+      const project = await storage.createProject(parsed.data);
       res.status(201).json(project);
     } catch (error) {
       console.error("Error creating project:", error);
@@ -167,17 +44,16 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/projects/:id", requireAuth, async (req, res) => {
+  app.get("/api/projects/:id", async (req, res) => {
     try {
-      const userId = (req as any).userId;
       const id = parseInt(req.params.id);
-      const project = await storage.getProject(id, userId);
+      const project = await storage.getProject(id);
       
       if (!project) {
         return res.status(404).json({ error: "Project not found" });
       }
 
-      const minutes = await storage.getMinutesByProjectId(id, userId);
+      const minutes = await storage.getMinutesByProjectId(id);
       res.json({ ...project, minutes });
     } catch (error) {
       console.error("Error fetching project:", error);
@@ -185,16 +61,15 @@ export async function registerRoutes(
     }
   });
 
-  app.put("/api/projects/:id", requireAuth, async (req, res) => {
+  app.put("/api/projects/:id", async (req, res) => {
     try {
-      const userId = (req as any).userId;
       const id = parseInt(req.params.id);
-      const { name } = req.body;
-      if (!name || typeof name !== "string") {
-        return res.status(400).json({ error: "Name is required" });
+      const parsed = insertProjectSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: fromZodError(parsed.error).message });
       }
       
-      const updated = await storage.updateProject(id, userId, { name, userId });
+      const updated = await storage.updateProject(id, parsed.data);
       if (!updated) {
         return res.status(404).json({ error: "Project not found" });
       }
@@ -206,11 +81,10 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/projects/:id", requireAuth, async (req, res) => {
+  app.delete("/api/projects/:id", async (req, res) => {
     try {
-      const userId = (req as any).userId;
       const id = parseInt(req.params.id);
-      const deleted = await storage.deleteProject(id, userId);
+      const deleted = await storage.deleteProject(id);
       
       if (!deleted) {
         return res.status(404).json({ error: "Project not found" });
@@ -223,9 +97,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============ PDF PARSING (protected) ============
-
-  app.post("/api/parse-pdf", requireAuth, upload.single("file"), async (req, res) => {
+  app.post("/api/parse-pdf", upload.single("file"), async (req, res) => {
     try {
       if (!req.file) {
         return res.status(400).json({ error: "No file uploaded" });
@@ -240,9 +112,7 @@ export async function registerRoutes(
     }
   });
 
-  // ============ AI PROCESSING (protected) ============
-
-  app.post("/api/process-transcript", requireAuth, async (req, res) => {
+  app.post("/api/process-transcript", async (req, res) => {
     try {
       const parsed = processTranscriptRequestSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -252,63 +122,42 @@ export async function registerRoutes(
 
       const systemPrompt = `Eres un asistente experto en procesar transcripciones y resumenes de reuniones para generar minutas estructuradas.
 
-Tu tarea es analizar el texto proporcionado y extraer la siguiente información en formato JSON:
-- title: Un título conciso y descriptivo para la reunión (máximo 10 palabras)
-- meetingDate: La fecha de la reunión en formato ISO (YYYY-MM-DD). Si no se menciona, usa la fecha actual.
-- attendees: Un array con los nombres de los asistentes mencionados
-- summary: Un resumen ejecutivo de los puntos clave discutidos (máximo 500 palabras)
-- projectSuggestion: Una sugerencia de nombre de proyecto basada en el contenido
+Analiza el texto proporcionado y extrae la siguiente informacion en formato JSON:
+- title: Un titulo conciso y descriptivo para la reunion (maximo 100 caracteres)
+- meetingDate: La fecha de la reunion en formato ISO (YYYY-MM-DD). Si no se menciona, usa la fecha actual.
+- attendees: Un array con los nombres de los asistentes mencionados. Si no se identifican, devuelve un array vacio.
+- summary: Un resumen detallado de los puntos principales discutidos, decisiones tomadas y proximos pasos. Debe ser profesional y bien estructurado.
+- projectSuggestion: Si identificas un proyecto o tema principal, sugiérelo. Si no, deja vacio.
 
-Responde SOLO con el JSON, sin explicaciones adicionales.`;
+Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
 
-      const model = "gpt-4o";
       const response = await openai.chat.completions.create({
-        model,
+        model: "gpt-5",
         messages: [
           { role: "system", content: systemPrompt },
-          { role: "user", content: `Procesa la siguiente transcripción${fileName ? ` del archivo "${fileName}"` : ""}:\n\n${transcript}` }
+          { role: "user", content: transcript }
         ],
         response_format: { type: "json_object" },
-        temperature: 0.3,
+        max_completion_tokens: 2048,
       });
 
-      const content = response.choices[0]?.message?.content;
-      if (!content) {
-        throw new Error("No response from AI");
-      }
-
+      const content = response.choices[0]?.message?.content || "{}";
       const result = JSON.parse(content);
 
-      // Calculate cost based on token usage (GPT-4o pricing: $5/1M input, $15/1M output)
-      const usage = response.usage;
-      let aiUsage = null;
-      if (usage) {
-        const promptTokens = usage.prompt_tokens;
-        const completionTokens = usage.completion_tokens;
-        const totalTokens = usage.total_tokens;
-        const costUsd = (promptTokens * 5 / 1000000) + (completionTokens * 15 / 1000000);
-        aiUsage = {
-          model,
-          promptTokens,
-          completionTokens,
-          totalTokens,
-          costUsd: Math.round(costUsd * 1000000) / 1000000, // Round to 6 decimal places
-        };
+      if (!result.meetingDate || result.meetingDate === "") {
+        result.meetingDate = new Date().toISOString().split("T")[0];
       }
 
-      res.json({ ...result, aiUsage });
+      res.json(result);
     } catch (error) {
       console.error("Error processing transcript:", error);
       res.status(500).json({ error: "Failed to process transcript" });
     }
   });
 
-  // ============ MEETING MINUTES ROUTES (protected) ============
-
-  app.get("/api/meeting-minutes", requireAuth, async (req, res) => {
+  app.get("/api/meeting-minutes", async (req, res) => {
     try {
-      const userId = (req as any).userId;
-      const minutes = await storage.getAllMeetingMinutes(userId);
+      const minutes = await storage.getAllMeetingMinutes();
       res.json(minutes);
     } catch (error) {
       console.error("Error fetching meeting minutes:", error);
@@ -316,11 +165,10 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
     }
   });
 
-  app.get("/api/meeting-minutes/:id", requireAuth, async (req, res) => {
+  app.get("/api/meeting-minutes/:id", async (req, res) => {
     try {
-      const userId = (req as any).userId;
       const id = parseInt(req.params.id);
-      const minutes = await storage.getMeetingMinutes(id, userId);
+      const minutes = await storage.getMeetingMinutes(id);
       
       if (!minutes) {
         return res.status(404).json({ error: "Meeting minutes not found" });
@@ -334,9 +182,8 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
     }
   });
 
-  app.post("/api/meeting-minutes", requireAuth, async (req, res) => {
+  app.post("/api/meeting-minutes", async (req, res) => {
     try {
-      const userId = (req as any).userId;
       const { 
         meetingDate, 
         title, 
@@ -345,8 +192,7 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
         attendees, 
         summary, 
         originalTranscript,
-        attachments,
-        aiUsage
+        attachments 
       } = req.body;
 
       if (!title || !meetingDate || !summary) {
@@ -361,12 +207,6 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
         attendees: attendees || [],
         summary,
         originalTranscript: originalTranscript || null,
-        userId,
-        aiModel: aiUsage?.model || null,
-        promptTokens: aiUsage?.promptTokens || null,
-        completionTokens: aiUsage?.completionTokens || null,
-        totalTokens: aiUsage?.totalTokens || null,
-        costUsd: aiUsage?.costUsd?.toString() || null,
       });
 
       if (attachments && Array.isArray(attachments)) {
@@ -389,9 +229,8 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
     }
   });
 
-  app.put("/api/meeting-minutes/:id", requireAuth, async (req, res) => {
+  app.put("/api/meeting-minutes/:id", async (req, res) => {
     try {
-      const userId = (req as any).userId;
       const id = parseInt(req.params.id);
       const { meetingDate, title, projectId, projectName, attendees, summary } = req.body;
 
@@ -399,14 +238,13 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
         return res.status(400).json({ error: "Title and summary are required" });
       }
 
-      const updated = await storage.updateMeetingMinutes(id, userId, {
+      const updated = await storage.updateMeetingMinutes(id, {
         meetingDate: meetingDate ? new Date(meetingDate) : undefined,
         title,
         projectId: projectId || null,
         projectName: projectName || null,
         attendees: attendees || [],
         summary,
-        userId,
       });
 
       if (!updated) {
@@ -420,25 +258,23 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
     }
   });
 
-  app.patch("/api/meeting-minutes/:id/reassign", requireAuth, async (req, res) => {
+  app.patch("/api/meeting-minutes/:id/reassign", async (req, res) => {
     try {
-      const userId = (req as any).userId;
       const id = parseInt(req.params.id);
       const { projectId, projectName } = req.body;
 
-      const existing = await storage.getMeetingMinutes(id, userId);
+      const existing = await storage.getMeetingMinutes(id);
       if (!existing) {
         return res.status(404).json({ error: "Meeting minutes not found" });
       }
 
-      const updated = await storage.updateMeetingMinutes(id, userId, {
+      const updated = await storage.updateMeetingMinutes(id, {
         meetingDate: existing.meetingDate,
         title: existing.title,
         projectId: projectId !== undefined ? projectId : existing.projectId,
         projectName: projectName !== undefined ? projectName : existing.projectName,
         attendees: existing.attendees,
         summary: existing.summary,
-        userId,
       });
 
       res.json(updated);
@@ -448,11 +284,10 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
     }
   });
 
-  app.delete("/api/meeting-minutes/:id", requireAuth, async (req, res) => {
+  app.delete("/api/meeting-minutes/:id", async (req, res) => {
     try {
-      const userId = (req as any).userId;
       const id = parseInt(req.params.id);
-      const deleted = await storage.deleteMeetingMinutes(id, userId);
+      const deleted = await storage.deleteMeetingMinutes(id);
       
       if (!deleted) {
         return res.status(404).json({ error: "Meeting minutes not found" });
@@ -465,18 +300,10 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
     }
   });
 
-  // ============ ATTACHMENTS ROUTES (protected) ============
-
-  app.get("/api/attachments/:meetingMinutesId", requireAuth, async (req, res) => {
+  // Attachments API
+  app.get("/api/attachments/:meetingMinutesId", async (req, res) => {
     try {
-      const userId = (req as any).userId;
       const meetingMinutesId = parseInt(req.params.meetingMinutesId);
-      
-      const minute = await storage.getMeetingMinutes(meetingMinutesId, userId);
-      if (!minute) {
-        return res.status(404).json({ error: "Meeting minutes not found" });
-      }
-      
       const attachments = await storage.getAttachmentsByMeetingId(meetingMinutesId);
       res.json(attachments);
     } catch (error) {
@@ -485,76 +312,8 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
     }
   });
 
-  app.post("/api/attachments", requireAuth, async (req, res) => {
+  app.patch("/api/attachments/:id", async (req, res) => {
     try {
-      const userId = (req as any).userId;
-      const { meetingMinutesId, fileName, fileType, fileUrl, fileSize } = req.body;
-
-      if (!meetingMinutesId || !fileName || !fileType) {
-        return res.status(400).json({ error: "meetingMinutesId, fileName, and fileType are required" });
-      }
-
-      const minute = await storage.getMeetingMinutes(meetingMinutesId, userId);
-      if (!minute) {
-        return res.status(404).json({ error: "Meeting minutes not found" });
-      }
-
-      const attachment = await storage.createAttachment({
-        meetingMinutesId,
-        fileName,
-        fileType,
-        fileUrl: fileUrl || null,
-        fileSize: fileSize || null,
-      });
-
-      res.status(201).json(attachment);
-    } catch (error) {
-      console.error("Error creating attachment:", error);
-      res.status(500).json({ error: "Failed to create attachment" });
-    }
-  });
-
-  app.post("/api/attachments/upload", requireAuth, upload.single("file"), async (req, res) => {
-    try {
-      const userId = (req as any).userId;
-      if (!req.file) {
-        return res.status(400).json({ error: "No file uploaded" });
-      }
-
-      const meetingMinutesId = parseInt(req.body.meetingMinutesId);
-      if (!meetingMinutesId || isNaN(meetingMinutesId)) {
-        return res.status(400).json({ error: "meetingMinutesId is required" });
-      }
-
-      const minute = await storage.getMeetingMinutes(meetingMinutesId, userId);
-      if (!minute) {
-        return res.status(404).json({ error: "Meeting minutes not found" });
-      }
-
-      const fileBuffer = req.file.buffer;
-      const fileName = req.body.customName || req.file.originalname;
-      const fileType = req.file.mimetype.startsWith("image/") ? "image" : "file";
-      const base64Data = fileBuffer.toString("base64");
-      const fileUrl = `data:${req.file.mimetype};base64,${base64Data}`;
-
-      const attachment = await storage.createAttachment({
-        meetingMinutesId,
-        fileName,
-        fileType,
-        fileUrl,
-        fileSize: req.file.size,
-      });
-
-      res.status(201).json(attachment);
-    } catch (error) {
-      console.error("Error uploading attachment:", error);
-      res.status(500).json({ error: "Failed to upload attachment" });
-    }
-  });
-
-  app.patch("/api/attachments/:id", requireAuth, async (req, res) => {
-    try {
-      const userId = (req as any).userId;
       const id = parseInt(req.params.id);
       const { fileName } = req.body;
 
@@ -562,17 +321,12 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
         return res.status(400).json({ error: "fileName is required" });
       }
 
-      const attachment = await storage.getAttachment(id);
-      if (!attachment) {
+      const updated = await storage.updateAttachment(id, { fileName: fileName.trim() });
+      
+      if (!updated) {
         return res.status(404).json({ error: "Attachment not found" });
       }
 
-      const minute = await storage.getMeetingMinutes(attachment.meetingMinutesId, userId);
-      if (!minute) {
-        return res.status(404).json({ error: "Meeting minutes not found" });
-      }
-
-      const updated = await storage.updateAttachment(id, { fileName: fileName.trim() });
       res.json(updated);
     } catch (error) {
       console.error("Error updating attachment:", error);
@@ -580,21 +334,9 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
     }
   });
 
-  app.delete("/api/attachments/:id", requireAuth, async (req, res) => {
+  app.delete("/api/attachments/:id", async (req, res) => {
     try {
-      const userId = (req as any).userId;
       const id = parseInt(req.params.id);
-      
-      const attachment = await storage.getAttachment(id);
-      if (!attachment) {
-        return res.status(404).json({ error: "Attachment not found" });
-      }
-
-      const minute = await storage.getMeetingMinutes(attachment.meetingMinutesId, userId);
-      if (!minute) {
-        return res.status(404).json({ error: "Meeting minutes not found" });
-      }
-
       await storage.deleteAttachment(id);
       res.json({ success: true });
     } catch (error) {
@@ -603,93 +345,15 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
     }
   });
 
-  app.post("/api/attachments/download-zip", requireAuth, async (req, res) => {
+  app.post("/api/meeting-minutes/export/excel", async (req, res) => {
     try {
-      const userId = (req as any).userId;
       const { ids } = req.body;
       
       if (!ids || !Array.isArray(ids) || ids.length === 0) {
         return res.status(400).json({ error: "No meeting minutes IDs provided" });
       }
 
-      const allAttachments: { fileName: string; fileUrl: string | null; fileType: string }[] = [];
-      
-      for (const id of ids) {
-        const minute = await storage.getMeetingMinutes(id, userId);
-        if (minute) {
-          const attachments = await storage.getAttachmentsByMeetingId(id);
-          for (const att of attachments) {
-            if (att.fileUrl && att.fileType !== "link") {
-              allAttachments.push({
-                fileName: att.fileName,
-                fileUrl: att.fileUrl,
-                fileType: att.fileType,
-              });
-            }
-          }
-        }
-      }
-
-      if (allAttachments.length === 0) {
-        return res.status(404).json({ error: "No hay archivos para descargar" });
-      }
-
-      res.setHeader("Content-Type", "application/zip");
-      res.setHeader(
-        "Content-Disposition",
-        `attachment; filename="archivos-adjuntos-${new Date().toISOString().split("T")[0]}.zip"`
-      );
-
-      const archive = archiver("zip", { zlib: { level: 9 } });
-      
-      archive.on("error", (err) => {
-        console.error("Archiver error:", err);
-        res.status(500).end();
-      });
-
-      archive.pipe(res);
-
-      for (const att of allAttachments) {
-        if (att.fileUrl) {
-          try {
-            if (att.fileUrl.startsWith("data:")) {
-              const matches = att.fileUrl.match(/^data:[^;]+;base64,(.+)$/);
-              if (matches) {
-                const buffer = Buffer.from(matches[1], "base64");
-                archive.append(buffer, { name: att.fileName });
-              }
-            } else {
-              const response = await fetch(att.fileUrl);
-              if (response.ok) {
-                const buffer = await response.arrayBuffer();
-                archive.append(Buffer.from(buffer), { name: att.fileName });
-              }
-            }
-          } catch (err) {
-            console.error(`Failed to fetch ${att.fileName}:`, err);
-          }
-        }
-      }
-
-      await archive.finalize();
-    } catch (error) {
-      console.error("Error creating ZIP:", error);
-      res.status(500).json({ error: "Failed to create ZIP file" });
-    }
-  });
-
-  // ============ EXCEL EXPORT (protected) ============
-
-  app.post("/api/meeting-minutes/export/excel", requireAuth, async (req, res) => {
-    try {
-      const userId = (req as any).userId;
-      const { ids } = req.body;
-      
-      if (!ids || !Array.isArray(ids) || ids.length === 0) {
-        return res.status(400).json({ error: "No meeting minutes IDs provided" });
-      }
-
-      const allMinutes = await storage.getAllMeetingMinutes(userId);
+      const allMinutes = await storage.getAllMeetingMinutes();
       const minutesToExport = allMinutes.filter(m => ids.includes(m.id));
 
       if (minutesToExport.length === 0) {
@@ -708,7 +372,6 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
         { header: "Proyecto", key: "proyecto", width: 20 },
         { header: "Asistentes", key: "asistentes", width: 30 },
         { header: "Resumen", key: "resumen", width: 60 },
-        { header: "Costo IA (USD)", key: "costo", width: 15 },
       ];
 
       sheet.getRow(1).font = { bold: true };
@@ -726,7 +389,6 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
           proyecto: minute.projectName || "-",
           asistentes: minute.attendees?.join(", ") || "-",
           resumen: minute.summary,
-          costo: minute.costUsd ? `$${parseFloat(minute.costUsd).toFixed(4)}` : "-",
         });
       }
 
@@ -750,11 +412,10 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
     }
   });
 
-  app.get("/api/meeting-minutes/:id/excel", requireAuth, async (req, res) => {
+  app.get("/api/meeting-minutes/:id/excel", async (req, res) => {
     try {
-      const userId = (req as any).userId;
       const id = parseInt(req.params.id);
-      const minutes = await storage.getMeetingMinutes(id, userId);
+      const minutes = await storage.getMeetingMinutes(id);
       
       if (!minutes) {
         return res.status(404).json({ error: "Meeting minutes not found" });

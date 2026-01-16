@@ -7,8 +7,8 @@ import { MeetingForm } from "@/components/meeting-form";
 import { ExcelPreview } from "@/components/excel-preview";
 import { EditMinuteDialog } from "@/components/edit-minute-dialog";
 import { Button } from "@/components/ui/button";
-import { Loader2, FileSpreadsheet, Plus, Save, FolderDown } from "lucide-react";
-import type { Project, MeetingMinutes, MeetingMinutesResponse, AIUsage } from "@shared/schema";
+import { Loader2, FileSpreadsheet, Plus, Save } from "lucide-react";
+import type { Project, MeetingMinutes, MeetingMinutesResponse } from "@shared/schema";
 
 export interface FormData {
   meetingDate: Date;
@@ -42,7 +42,6 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
   const [originalTranscript, setOriginalTranscript] = useState<string>("");
   const [selectedMinuteIds, setSelectedMinuteIds] = useState<number[]>([]);
   const [editingMinute, setEditingMinute] = useState<MeetingMinutes | null>(null);
-  const [currentAiUsage, setCurrentAiUsage] = useState<AIUsage | null>(null);
 
   const { data: allMinutes = [], isLoading: loadingMinutes } = useQuery<MeetingMinutes[]>({
     queryKey: ["/api/meeting-minutes"],
@@ -68,7 +67,7 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
   const processTranscriptMutation = useMutation({
     mutationFn: async (data: { transcript: string; fileName?: string }) => {
       const res = await apiRequest("POST", "/api/process-transcript", data);
-      return res.json() as Promise<MeetingMinutesResponse & { aiUsage?: AIUsage }>;
+      return res.json() as Promise<MeetingMinutesResponse>;
     },
     onSuccess: (data) => {
       setFormData({
@@ -80,19 +79,14 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
         summary: data.summary,
         attachments: [],
       });
-      setCurrentAiUsage(data.aiUsage || null);
       setIsProcessing(false);
-      const costMsg = data.aiUsage 
-        ? ` Costo: $${data.aiUsage.costUsd.toFixed(4)} USD`
-        : "";
       toast({
         title: "Transcripcion procesada",
-        description: `La IA ha generado la minuta. Revisa y edita los campos si es necesario.${costMsg}`,
+        description: "La IA ha generado la minuta. Revisa y edita los campos si es necesario.",
       });
     },
     onError: (error) => {
       setIsProcessing(false);
-      setCurrentAiUsage(null);
       toast({
         title: "Error al procesar",
         description: error.message,
@@ -107,14 +101,12 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
         ...data,
         originalTranscript,
         meetingDate: data.meetingDate.toISOString(),
-        aiUsage: currentAiUsage,
       });
       return res.json() as Promise<MeetingMinutes>;
     },
     onSuccess: (data) => {
       setFormData(null);
       setOriginalTranscript("");
-      setCurrentAiUsage(null);
       setSelectedMinuteIds(prev => [...prev, data.id]);
       toast({
         title: "Minuta guardada",
@@ -207,60 +199,13 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
       URL.revokeObjectURL(url);
 
       toast({
-        title: "Excel descargado",
-        description: "El archivo Excel se ha descargado correctamente.",
+        title: "Descarga completada",
+        description: `Se descargaron ${idsToDownload.length} minutas en el archivo Excel.`,
       });
     } catch (error) {
       toast({
-        title: "Error",
+        title: "Error al descargar",
         description: "No se pudo descargar el archivo Excel.",
-        variant: "destructive",
-      });
-    }
-  };
-
-  const handleDownloadFiles = async () => {
-    const idsToDownload = selectedMinuteIds.length > 0 ? selectedMinuteIds : savedMinutes.map(m => m.id);
-    
-    if (idsToDownload.length === 0) {
-      toast({
-        title: "Sin minutas",
-        description: "Guarda al menos una minuta para poder descargar archivos.",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    try {
-      const res = await fetch("/api/attachments/download-zip", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: idsToDownload }),
-      });
-      
-      if (!res.ok) {
-        const error = await res.json();
-        throw new Error(error.error || "Failed to download");
-      }
-      
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `archivos-adjuntos-${new Date().toISOString().split("T")[0]}.zip`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-
-      toast({
-        title: "Archivos descargados",
-        description: "El archivo ZIP se ha descargado correctamente.",
-      });
-    } catch (error: any) {
-      toast({
-        title: "Sin archivos",
-        description: error.message || "No hay archivos adjuntos para descargar.",
         variant: "destructive",
       });
     }
@@ -269,7 +214,6 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
   const handleNewMeeting = () => {
     setFormData(null);
     setOriginalTranscript("");
-    setCurrentAiUsage(null);
   };
 
   const handleDeleteMinute = (id: number) => {
@@ -375,15 +319,6 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
                   <FileSpreadsheet className="h-4 w-4 mr-2" />
                   Descargar Excel {selectedMinuteIds.length > 0 ? `(${selectedMinuteIds.length})` : `(${savedMinutes.length})`}
                 </Button>
-                <Button
-                  variant="outline"
-                  onClick={handleDownloadFiles}
-                  disabled={savedMinutes.length === 0}
-                  data-testid="button-download-files"
-                >
-                  <FolderDown className="h-4 w-4 mr-2" />
-                  Descargar archivos
-                </Button>
               </div>
             )}
             
@@ -429,15 +364,6 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
                 >
                   <FileSpreadsheet className="h-4 w-4 mr-2" />
                   Descargar Excel
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={handleDownloadFiles}
-                  className="sm:w-auto w-full"
-                  data-testid="button-download-files-footer"
-                >
-                  <FolderDown className="h-4 w-4 mr-2" />
-                  Descargar archivos
                 </Button>
               </div>
             </div>
