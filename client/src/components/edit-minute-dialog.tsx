@@ -33,6 +33,7 @@ interface EditMinuteDialogProps {
 
 export function EditMinuteDialog({ minute, isOpen, onClose, projects }: EditMinuteDialogProps) {
   const { toast } = useToast();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [meetingDate, setMeetingDate] = useState<Date>(new Date());
   const [title, setTitle] = useState("");
   const [projectId, setProjectId] = useState<number | null>(null);
@@ -44,8 +45,7 @@ export function EditMinuteDialog({ minute, isOpen, onClose, projects }: EditMinu
   const [editingAttachmentName, setEditingAttachmentName] = useState("");
   const [showAddLink, setShowAddLink] = useState(false);
   const [newLinkUrl, setNewLinkUrl] = useState("");
-  const [isUploadingFile, setIsUploadingFile] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isUploading, setIsUploading] = useState(false);
 
   const { data: attachments = [], refetch: refetchAttachments } = useQuery<Attachment[]>({
     queryKey: ["/api/attachments", minute?.id],
@@ -211,32 +211,37 @@ export function EditMinuteDialog({ minute, isOpen, onClose, projects }: EditMinu
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!minute || !e.target.files || e.target.files.length === 0) return;
-
+    if (!minute || !e.target.files?.length) return;
+    
     const file = e.target.files[0];
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("meetingMinutesId", minute.id.toString());
-
-    setIsUploadingFile(true);
+    setIsUploading(true);
+    
     try {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("meetingMinutesId", minute.id.toString());
+      
       const res = await fetch("/api/attachments/upload", {
         method: "POST",
         body: formData,
+        credentials: "include",
       });
-
-      if (!res.ok) throw new Error("Failed to upload file");
-
-      toast({ title: "Archivo subido", description: `${file.name} se agregó correctamente.` });
+      
+      if (!res.ok) {
+        const error = await res.json();
+        throw new Error(error.error || "Error al subir archivo");
+      }
+      
+      toast({ title: "Archivo subido", description: `${file.name} se ha agregado correctamente.` });
       refetchAttachments();
-    } catch (error) {
+    } catch (error: any) {
       toast({
         title: "Error al subir archivo",
-        description: "No se pudo subir el archivo. Intenta de nuevo.",
+        description: error.message,
         variant: "destructive",
       });
     } finally {
-      setIsUploadingFile(false);
+      setIsUploading(false);
       if (fileInputRef.current) {
         fileInputRef.current.value = "";
       }
@@ -424,31 +429,29 @@ export function EditMinuteDialog({ minute, isOpen, onClose, projects }: EditMinu
               </div>
             )}
 
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv"
-              onChange={handleFileUpload}
-              className="hidden"
-              data-testid="input-file-upload-edit"
-            />
-
-            <div className="flex gap-2 flex-wrap">
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="file"
+                ref={fileInputRef}
+                onChange={handleFileUpload}
+                className="hidden"
+                accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt"
+                data-testid="input-file-upload-edit"
+              />
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={isUploadingFile}
+                disabled={isUploading}
                 data-testid="button-upload-file-edit"
               >
-                {isUploadingFile ? (
+                {isUploading ? (
                   <Loader2 className="h-3 w-3 mr-1 animate-spin" />
                 ) : (
                   <Upload className="h-3 w-3 mr-1" />
                 )}
                 Subir archivo
               </Button>
-
               {!showAddLink ? (
                 <Button
                   variant="outline"

@@ -336,35 +336,43 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
     }
   });
 
-  app.post("/api/attachments/upload", upload.single("file"), async (req, res) => {
+  app.post("/api/attachments/upload", upload.single("file"), async (req: any, res) => {
     try {
-      if (!req.file) {
-        return res.status(400).json({ error: "No file uploaded" });
+      const userId = req.session?.userId;
+      if (!userId) {
+        return res.status(401).json({ error: "No autenticado" });
       }
 
+      const file = req.file;
       const meetingMinutesId = parseInt(req.body.meetingMinutesId);
-      if (!meetingMinutesId || isNaN(meetingMinutesId)) {
-        return res.status(400).json({ error: "meetingMinutesId is required" });
+
+      if (!file || !meetingMinutesId) {
+        return res.status(400).json({ error: "Se requiere un archivo y meetingMinutesId" });
       }
 
-      const fileBuffer = req.file.buffer;
-      const fileName = req.body.customName || req.file.originalname;
-      const fileType = req.file.mimetype.startsWith("image/") ? "image" : "file";
-      const base64Data = fileBuffer.toString("base64");
-      const fileUrl = `data:${req.file.mimetype};base64,${base64Data}`;
+      const minute = await storage.getMeetingMinutes(meetingMinutesId);
+      if (!minute) {
+        return res.status(404).json({ error: "Minuta no encontrada" });
+      }
+
+      const isImage = file.mimetype.startsWith("image/");
+      const fileType = isImage ? "image" : "file";
+      
+      const base64Data = file.buffer.toString("base64");
+      const dataUrl = `data:${file.mimetype};base64,${base64Data}`;
 
       const attachment = await storage.createAttachment({
         meetingMinutesId,
-        fileName,
+        fileName: file.originalname,
         fileType,
-        fileUrl,
-        fileSize: req.file.size,
+        fileUrl: dataUrl,
+        fileSize: file.size,
       });
 
       res.status(201).json(attachment);
     } catch (error) {
       console.error("Error uploading attachment:", error);
-      res.status(500).json({ error: "Failed to upload attachment" });
+      res.status(500).json({ error: "Error al subir el archivo" });
     }
   });
 
