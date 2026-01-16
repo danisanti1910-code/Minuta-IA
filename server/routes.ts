@@ -336,6 +336,38 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
     }
   });
 
+  app.post("/api/attachments/upload", upload.single("file"), async (req, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: "No file uploaded" });
+      }
+
+      const meetingMinutesId = parseInt(req.body.meetingMinutesId);
+      if (!meetingMinutesId || isNaN(meetingMinutesId)) {
+        return res.status(400).json({ error: "meetingMinutesId is required" });
+      }
+
+      const fileBuffer = req.file.buffer;
+      const fileName = req.body.customName || req.file.originalname;
+      const fileType = req.file.mimetype.startsWith("image/") ? "image" : "file";
+      const base64Data = fileBuffer.toString("base64");
+      const fileUrl = `data:${req.file.mimetype};base64,${base64Data}`;
+
+      const attachment = await storage.createAttachment({
+        meetingMinutesId,
+        fileName,
+        fileType,
+        fileUrl,
+        fileSize: req.file.size,
+      });
+
+      res.status(201).json(attachment);
+    } catch (error) {
+      console.error("Error uploading attachment:", error);
+      res.status(500).json({ error: "Failed to upload attachment" });
+    }
+  });
+
   app.patch("/api/attachments/:id", async (req, res) => {
     try {
       const id = parseInt(req.params.id);

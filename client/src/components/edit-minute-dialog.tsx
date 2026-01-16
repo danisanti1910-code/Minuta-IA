@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -18,7 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { CalendarIcon, X, Loader2, Plus, File, Image, Link as LinkIcon, Pencil, Trash2, Check } from "lucide-react";
+import { CalendarIcon, X, Loader2, Plus, File, Image, Link as LinkIcon, Pencil, Trash2, Check, Upload } from "lucide-react";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { cn } from "@/lib/utils";
@@ -44,6 +44,8 @@ export function EditMinuteDialog({ minute, isOpen, onClose, projects }: EditMinu
   const [editingAttachmentName, setEditingAttachmentName] = useState("");
   const [showAddLink, setShowAddLink] = useState(false);
   const [newLinkUrl, setNewLinkUrl] = useState("");
+  const [isUploadingFile, setIsUploadingFile] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { data: attachments = [], refetch: refetchAttachments } = useQuery<Attachment[]>({
     queryKey: ["/api/attachments", minute?.id],
@@ -205,6 +207,39 @@ export function EditMinuteDialog({ minute, isOpen, onClose, projects }: EditMinu
         description: "Por favor ingresa una URL valida (ej: https://ejemplo.com)",
         variant: "destructive",
       });
+    }
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!minute || !e.target.files || e.target.files.length === 0) return;
+
+    const file = e.target.files[0];
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("meetingMinutesId", minute.id.toString());
+
+    setIsUploadingFile(true);
+    try {
+      const res = await fetch("/api/attachments/upload", {
+        method: "POST",
+        body: formData,
+      });
+
+      if (!res.ok) throw new Error("Failed to upload file");
+
+      toast({ title: "Archivo subido", description: `${file.name} se agregó correctamente.` });
+      refetchAttachments();
+    } catch (error) {
+      toast({
+        title: "Error al subir archivo",
+        description: "No se pudo subir el archivo. Intenta de nuevo.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsUploadingFile(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
     }
   };
 
@@ -389,7 +424,31 @@ export function EditMinuteDialog({ minute, isOpen, onClose, projects }: EditMinu
               </div>
             )}
 
-            <div className="flex gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv"
+              onChange={handleFileUpload}
+              className="hidden"
+              data-testid="input-file-upload-edit"
+            />
+
+            <div className="flex gap-2 flex-wrap">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isUploadingFile}
+                data-testid="button-upload-file-edit"
+              >
+                {isUploadingFile ? (
+                  <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                ) : (
+                  <Upload className="h-3 w-3 mr-1" />
+                )}
+                Subir archivo
+              </Button>
+
               {!showAddLink ? (
                 <Button
                   variant="outline"
