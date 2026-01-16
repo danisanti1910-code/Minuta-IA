@@ -8,7 +8,7 @@ import { ExcelPreview } from "@/components/excel-preview";
 import { EditMinuteDialog } from "@/components/edit-minute-dialog";
 import { Button } from "@/components/ui/button";
 import { Loader2, FileSpreadsheet, Plus, Save, FolderDown } from "lucide-react";
-import type { Project, MeetingMinutes, MeetingMinutesResponse } from "@shared/schema";
+import type { Project, MeetingMinutes, MeetingMinutesResponse, AIUsage } from "@shared/schema";
 
 export interface FormData {
   meetingDate: Date;
@@ -42,6 +42,7 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
   const [originalTranscript, setOriginalTranscript] = useState<string>("");
   const [selectedMinuteIds, setSelectedMinuteIds] = useState<number[]>([]);
   const [editingMinute, setEditingMinute] = useState<MeetingMinutes | null>(null);
+  const [currentAiUsage, setCurrentAiUsage] = useState<AIUsage | null>(null);
 
   const { data: allMinutes = [], isLoading: loadingMinutes } = useQuery<MeetingMinutes[]>({
     queryKey: ["/api/meeting-minutes"],
@@ -67,7 +68,7 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
   const processTranscriptMutation = useMutation({
     mutationFn: async (data: { transcript: string; fileName?: string }) => {
       const res = await apiRequest("POST", "/api/process-transcript", data);
-      return res.json() as Promise<MeetingMinutesResponse>;
+      return res.json() as Promise<MeetingMinutesResponse & { aiUsage?: AIUsage }>;
     },
     onSuccess: (data) => {
       setFormData({
@@ -79,14 +80,19 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
         summary: data.summary,
         attachments: [],
       });
+      setCurrentAiUsage(data.aiUsage || null);
       setIsProcessing(false);
+      const costMsg = data.aiUsage 
+        ? ` Costo: $${data.aiUsage.costUsd.toFixed(4)} USD`
+        : "";
       toast({
         title: "Transcripcion procesada",
-        description: "La IA ha generado la minuta. Revisa y edita los campos si es necesario.",
+        description: `La IA ha generado la minuta. Revisa y edita los campos si es necesario.${costMsg}`,
       });
     },
     onError: (error) => {
       setIsProcessing(false);
+      setCurrentAiUsage(null);
       toast({
         title: "Error al procesar",
         description: error.message,
@@ -101,12 +107,14 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
         ...data,
         originalTranscript,
         meetingDate: data.meetingDate.toISOString(),
+        aiUsage: currentAiUsage,
       });
       return res.json() as Promise<MeetingMinutes>;
     },
     onSuccess: (data) => {
       setFormData(null);
       setOriginalTranscript("");
+      setCurrentAiUsage(null);
       setSelectedMinuteIds(prev => [...prev, data.id]);
       toast({
         title: "Minuta guardada",
@@ -261,6 +269,7 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
   const handleNewMeeting = () => {
     setFormData(null);
     setOriginalTranscript("");
+    setCurrentAiUsage(null);
   };
 
   const handleDeleteMinute = (id: number) => {

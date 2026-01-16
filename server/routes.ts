@@ -708,6 +708,7 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
         { header: "Proyecto", key: "proyecto", width: 20 },
         { header: "Asistentes", key: "asistentes", width: 30 },
         { header: "Resumen", key: "resumen", width: 60 },
+        { header: "Costo IA (USD)", key: "costo", width: 15 },
       ];
 
       sheet.getRow(1).font = { bold: true };
@@ -725,6 +726,7 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
           proyecto: minute.projectName || "-",
           asistentes: minute.attendees?.join(", ") || "-",
           resumen: minute.summary,
+          costo: minute.costUsd ? `$${parseFloat(minute.costUsd).toFixed(4)}` : "-",
         });
       }
 
