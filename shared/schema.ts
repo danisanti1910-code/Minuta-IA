@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, integer, serial } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, integer, serial, numeric } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -56,6 +56,11 @@ export const meetingMinutes = pgTable("meeting_minutes", {
   summary: text("summary").notNull(),
   originalTranscript: text("original_transcript"),
   userId: varchar("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  aiModel: text("ai_model"),
+  promptTokens: integer("prompt_tokens"),
+  completionTokens: integer("completion_tokens"),
+  totalTokens: integer("total_tokens"),
+  costUsd: numeric("cost_usd", { precision: 10, scale: 6 }),
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
 });
 
@@ -103,6 +108,16 @@ export const meetingMinutesResponseSchema = z.object({
 });
 
 export type MeetingMinutesResponse = z.infer<typeof meetingMinutesResponseSchema>;
+
+export const aiUsageSchema = z.object({
+  model: z.string(),
+  promptTokens: z.number(),
+  completionTokens: z.number(),
+  totalTokens: z.number(),
+  costUsd: z.number(),
+});
+
+export type AIUsage = z.infer<typeof aiUsageSchema>;
 
 // Auth schemas
 export const registerSchema = z.object({
