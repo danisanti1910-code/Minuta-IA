@@ -59,9 +59,7 @@ export async function registerRoutes(
       // Create default project for the user
       await storage.createProject({ name: "Proyecto General", userId: user.id });
 
-      const session = await storage.createSession(user.id);
       req.session.userId = user.id;
-      req.session.sessionId = session.id;
 
       res.status(201).json({ 
         id: user.id, 
@@ -92,9 +90,7 @@ export async function registerRoutes(
         return res.status(401).json({ error: "Usuario o contraseña incorrectos" });
       }
 
-      const session = await storage.createSession(user.id);
       req.session.userId = user.id;
-      req.session.sessionId = session.id;
 
       res.json({ 
         id: user.id, 
@@ -108,9 +104,6 @@ export async function registerRoutes(
 
   app.post("/api/auth/logout", async (req, res) => {
     try {
-      if (req.session.sessionId) {
-        await storage.deleteSession(req.session.sessionId);
-      }
       req.session.destroy((err) => {
         if (err) {
           return res.status(500).json({ error: "Error al cerrar sesión" });
@@ -451,7 +444,14 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
 
   app.get("/api/attachments/:meetingMinutesId", requireAuth, async (req, res) => {
     try {
+      const userId = (req as any).userId;
       const meetingMinutesId = parseInt(req.params.meetingMinutesId);
+      
+      const minute = await storage.getMeetingMinutes(meetingMinutesId, userId);
+      if (!minute) {
+        return res.status(404).json({ error: "Meeting minutes not found" });
+      }
+      
       const attachments = await storage.getAttachmentsByMeetingId(meetingMinutesId);
       res.json(attachments);
     } catch (error) {
@@ -462,10 +462,16 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
 
   app.post("/api/attachments", requireAuth, async (req, res) => {
     try {
+      const userId = (req as any).userId;
       const { meetingMinutesId, fileName, fileType, fileUrl, fileSize } = req.body;
 
       if (!meetingMinutesId || !fileName || !fileType) {
         return res.status(400).json({ error: "meetingMinutesId, fileName, and fileType are required" });
+      }
+
+      const minute = await storage.getMeetingMinutes(meetingMinutesId, userId);
+      if (!minute) {
+        return res.status(404).json({ error: "Meeting minutes not found" });
       }
 
       const attachment = await storage.createAttachment({
@@ -485,6 +491,7 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
 
   app.post("/api/attachments/upload", requireAuth, upload.single("file"), async (req, res) => {
     try {
+      const userId = (req as any).userId;
       if (!req.file) {
         return res.status(400).json({ error: "No file uploaded" });
       }
@@ -492,6 +499,11 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
       const meetingMinutesId = parseInt(req.body.meetingMinutesId);
       if (!meetingMinutesId || isNaN(meetingMinutesId)) {
         return res.status(400).json({ error: "meetingMinutesId is required" });
+      }
+
+      const minute = await storage.getMeetingMinutes(meetingMinutesId, userId);
+      if (!minute) {
+        return res.status(404).json({ error: "Meeting minutes not found" });
       }
 
       const fileBuffer = req.file.buffer;
@@ -517,6 +529,7 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
 
   app.patch("/api/attachments/:id", requireAuth, async (req, res) => {
     try {
+      const userId = (req as any).userId;
       const id = parseInt(req.params.id);
       const { fileName } = req.body;
 
@@ -524,12 +537,17 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
         return res.status(400).json({ error: "fileName is required" });
       }
 
-      const updated = await storage.updateAttachment(id, { fileName: fileName.trim() });
-      
-      if (!updated) {
+      const attachment = await storage.getAttachment(id);
+      if (!attachment) {
         return res.status(404).json({ error: "Attachment not found" });
       }
 
+      const minute = await storage.getMeetingMinutes(attachment.meetingMinutesId, userId);
+      if (!minute) {
+        return res.status(404).json({ error: "Meeting minutes not found" });
+      }
+
+      const updated = await storage.updateAttachment(id, { fileName: fileName.trim() });
       res.json(updated);
     } catch (error) {
       console.error("Error updating attachment:", error);
@@ -539,7 +557,19 @@ Responde SOLO con el JSON, sin explicaciones adicionales.`;
 
   app.delete("/api/attachments/:id", requireAuth, async (req, res) => {
     try {
+      const userId = (req as any).userId;
       const id = parseInt(req.params.id);
+      
+      const attachment = await storage.getAttachment(id);
+      if (!attachment) {
+        return res.status(404).json({ error: "Attachment not found" });
+      }
+
+      const minute = await storage.getMeetingMinutes(attachment.meetingMinutesId, userId);
+      if (!minute) {
+        return res.status(404).json({ error: "Meeting minutes not found" });
+      }
+
       await storage.deleteAttachment(id);
       res.json({ success: true });
     } catch (error) {
