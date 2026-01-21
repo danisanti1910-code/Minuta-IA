@@ -8,7 +8,11 @@ import { ExcelPreview } from "@/components/excel-preview";
 import { EditMinuteDialog } from "@/components/edit-minute-dialog";
 import { Button } from "@/components/ui/button";
 import { Loader2, FileSpreadsheet, Plus, Save, FolderDown } from "lucide-react";
-import type { Project, MeetingMinutes, MeetingMinutesResponse } from "@shared/schema";
+import type {
+  Project,
+  MeetingMinutes,
+  MeetingMinutesResponse,
+} from "@shared/schema";
 
 export interface FormData {
   meetingDate: Date;
@@ -35,15 +39,23 @@ interface HomeProps {
   selectedProjectId: number | null;
 }
 
-export default function Home({ projects, loadingProjects, selectedProjectId }: HomeProps) {
+export default function Home({
+  projects,
+  loadingProjects,
+  selectedProjectId,
+}: HomeProps) {
   const { toast } = useToast();
   const [isProcessing, setIsProcessing] = useState(false);
   const [formData, setFormData] = useState<FormData | null>(null);
   const [originalTranscript, setOriginalTranscript] = useState<string>("");
   const [selectedMinuteIds, setSelectedMinuteIds] = useState<number[]>([]);
-  const [editingMinute, setEditingMinute] = useState<MeetingMinutes | null>(null);
+  const [editingMinute, setEditingMinute] = useState<MeetingMinutes | null>(
+    null,
+  );
 
-  const { data: allMinutes = [], isLoading: loadingMinutes } = useQuery<MeetingMinutes[]>({
+  const { data: allMinutes = [], isLoading: loadingMinutes } = useQuery<
+    MeetingMinutes[]
+  >({
     queryKey: ["/api/meeting-minutes"],
   });
 
@@ -51,12 +63,12 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
     if (selectedProjectId === null) {
       return allMinutes;
     }
-    return allMinutes.filter(m => m.projectId === selectedProjectId);
+    return allMinutes.filter((m) => m.projectId === selectedProjectId);
   }, [allMinutes, selectedProjectId]);
 
   const selectedProjectName = useMemo(() => {
     if (selectedProjectId === null) return null;
-    const project = projects.find(p => p.id === selectedProjectId);
+    const project = projects.find((p) => p.id === selectedProjectId);
     return project?.name || null;
   }, [projects, selectedProjectId]);
 
@@ -82,7 +94,8 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
       setIsProcessing(false);
       toast({
         title: "Transcripcion procesada",
-        description: "La IA ha generado la minuta. Revisa y edita los campos si es necesario.",
+        description:
+          "La IA ha generado la minuta. Revisa y edita los campos si es necesario.",
       });
     },
     onError: (error) => {
@@ -97,17 +110,50 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
 
   const saveMinutesMutation = useMutation({
     mutationFn: async (data: FormData) => {
+      const linkAttachments = (data.attachments || []).filter(
+        (a) => a.fileType === "link",
+      );
+      const fileAttachments = (data.attachments || []).filter(
+        (a) => a.fileType !== "link" && a.file instanceof File,
+      );
+
+      // Create meeting minutes first. Only send serializable attachments (links) in JSON.
       const res = await apiRequest("POST", "/api/meeting-minutes", {
         ...data,
+        attachments: linkAttachments.map(({ file, ...rest }) => rest),
         originalTranscript,
         meetingDate: data.meetingDate.toISOString(),
       });
-      return res.json() as Promise<MeetingMinutes>;
+      const created = (await res.json()) as MeetingMinutes;
+
+      // Upload staged files in a single request, linked to the created meetingMinutesId.
+      if (fileAttachments.length > 0) {
+        const formData = new FormData();
+        fileAttachments.forEach((att) => {
+          if (att.file) formData.append("files", att.file);
+        });
+        formData.append("meetingMinutesId", created.id.toString());
+
+        const uploadRes = await fetch("/api/attachments/upload-multi", {
+          method: "POST",
+          body: formData,
+          credentials: "include",
+        });
+
+        if (!uploadRes.ok) {
+          const text = (await uploadRes.text()) || uploadRes.statusText;
+          throw new Error(
+            `Error al subir archivos: ${uploadRes.status}: ${text}`,
+          );
+        }
+      }
+
+      return created;
     },
     onSuccess: (data) => {
       setFormData(null);
       setOriginalTranscript("");
-      setSelectedMinuteIds(prev => [...prev, data.id]);
+      setSelectedMinuteIds((prev) => [...prev, data.id]);
       toast({
         title: "Minuta guardada",
         description: "La minuta se ha agregado a la tabla.",
@@ -129,7 +175,7 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
       return id;
     },
     onSuccess: (id) => {
-      setSelectedMinuteIds(prev => prev.filter(i => i !== id));
+      setSelectedMinuteIds((prev) => prev.filter((i) => i !== id));
       toast({
         title: "Minuta eliminada",
         description: "La minuta se ha eliminado de la lista.",
@@ -168,12 +214,16 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
   };
 
   const handleDownloadExcel = async () => {
-    const idsToDownload = selectedMinuteIds.length > 0 ? selectedMinuteIds : savedMinutes.map(m => m.id);
-    
+    const idsToDownload =
+      selectedMinuteIds.length > 0
+        ? selectedMinuteIds
+        : savedMinutes.map((m) => m.id);
+
     if (idsToDownload.length === 0) {
       toast({
         title: "Sin minutas",
-        description: "Guarda al menos una minuta para poder descargar el Excel.",
+        description:
+          "Guarda al menos una minuta para poder descargar el Excel.",
         variant: "destructive",
       });
       return;
@@ -185,9 +235,9 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ids: idsToDownload }),
       });
-      
+
       if (!res.ok) throw new Error("Failed to download");
-      
+
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -212,12 +262,16 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
   };
 
   const handleDownloadFiles = async () => {
-    const idsToDownload = selectedMinuteIds.length > 0 ? selectedMinuteIds : savedMinutes.map(m => m.id);
-    
+    const idsToDownload =
+      selectedMinuteIds.length > 0
+        ? selectedMinuteIds
+        : savedMinutes.map((m) => m.id);
+
     if (idsToDownload.length === 0) {
       toast({
         title: "Sin minutas",
-        description: "Guarda al menos una minuta para poder descargar archivos.",
+        description:
+          "Guarda al menos una minuta para poder descargar archivos.",
         variant: "destructive",
       });
       return;
@@ -229,12 +283,12 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ids: idsToDownload }),
       });
-      
+
       if (!res.ok) {
         const error = await res.json();
         throw new Error(error.error || "Failed to download");
       }
-      
+
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -252,7 +306,8 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
     } catch (error: any) {
       toast({
         title: "Sin archivos",
-        description: error.message || "No hay archivos adjuntos para descargar.",
+        description:
+          error.message || "No hay archivos adjuntos para descargar.",
         variant: "destructive",
       });
     }
@@ -280,19 +335,17 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
           <div className="space-y-8">
             <div className="text-center space-y-2">
               <h1 className="text-3xl font-semibold text-foreground">
-                {selectedProjectName 
+                {selectedProjectName
                   ? `Proyecto: ${selectedProjectName}`
-                  : "Generador de Minutas con IA"
-                }
+                  : "Generador de Minutas con IA"}
               </h1>
               <p className="text-muted-foreground">
                 {selectedProjectName
                   ? `Minutas del proyecto ${selectedProjectName}`
-                  : "Sube una transcripcion o resumen de tu reunion y la IA lo convertira en una minuta estructurada"
-                }
+                  : "Sube una transcripcion o resumen de tu reunion y la IA lo convertira en una minuta estructurada"}
               </p>
             </div>
-            <UploadZone 
+            <UploadZone
               onFileUpload={handleFileUpload}
               onTextSubmit={handleTextSubmit}
             />
@@ -364,7 +417,10 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
                   data-testid="button-download-excel"
                 >
                   <FileSpreadsheet className="h-4 w-4 mr-2" />
-                  Descargar Excel {selectedMinuteIds.length > 0 ? `(${selectedMinuteIds.length})` : `(${savedMinutes.length})`}
+                  Descargar Excel{" "}
+                  {selectedMinuteIds.length > 0
+                    ? `(${selectedMinuteIds.length})`
+                    : `(${savedMinutes.length})`}
                 </Button>
                 <Button
                   variant="outline"
@@ -377,7 +433,7 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
                 </Button>
               </div>
             )}
-            
+
             {loadingMinutes ? (
               <div className="flex items-center justify-center py-8">
                 <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
@@ -398,10 +454,9 @@ export default function Home({ projects, loadingProjects, selectedProjectId }: H
           <div className="sticky bottom-4 mt-6 bg-background/95 backdrop-blur-sm p-4 border rounded-lg shadow-lg">
             <div className="flex flex-col sm:flex-row gap-3 justify-between items-center">
               <p className="text-sm text-muted-foreground">
-                {selectedMinuteIds.length > 0 
+                {selectedMinuteIds.length > 0
                   ? `${selectedMinuteIds.length} minutas seleccionadas para exportar`
-                  : `${savedMinutes.length} minutas en total`
-                }
+                  : `${savedMinutes.length} minutas en total`}
               </p>
               <div className="flex gap-3">
                 <Button

@@ -6,7 +6,11 @@ import ExcelJS from "exceljs";
 import multer from "multer";
 import * as pdfParse from "pdf-parse";
 import archiver from "archiver";
-import { insertProjectSchema, insertMeetingMinutesSchema, processTranscriptRequestSchema } from "@shared/schema";
+import {
+  insertProjectSchema,
+  insertMeetingMinutesSchema,
+  processTranscriptRequestSchema,
+} from "@shared/schema";
 import { fromZodError } from "zod-validation-error";
 
 const openai = new OpenAI({
@@ -18,9 +22,8 @@ const upload = multer({ storage: multer.memoryStorage() });
 
 export async function registerRoutes(
   httpServer: Server,
-  app: Express
+  app: Express,
 ): Promise<Server> {
-  
   app.get("/api/projects", async (req, res) => {
     try {
       const projects = await storage.getAllProjects();
@@ -35,7 +38,9 @@ export async function registerRoutes(
     try {
       const parsed = insertProjectSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ error: fromZodError(parsed.error).message });
+        return res
+          .status(400)
+          .json({ error: fromZodError(parsed.error).message });
       }
       const project = await storage.createProject(parsed.data);
       res.status(201).json(project);
@@ -49,7 +54,7 @@ export async function registerRoutes(
     try {
       const id = parseInt(req.params.id);
       const project = await storage.getProject(id);
-      
+
       if (!project) {
         return res.status(404).json({ error: "Project not found" });
       }
@@ -67,14 +72,16 @@ export async function registerRoutes(
       const id = parseInt(req.params.id);
       const parsed = insertProjectSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ error: fromZodError(parsed.error).message });
+        return res
+          .status(400)
+          .json({ error: fromZodError(parsed.error).message });
       }
-      
+
       const updated = await storage.updateProject(id, parsed.data);
       if (!updated) {
         return res.status(404).json({ error: "Project not found" });
       }
-      
+
       res.json(updated);
     } catch (error) {
       console.error("Error updating project:", error);
@@ -86,7 +93,7 @@ export async function registerRoutes(
     try {
       const id = parseInt(req.params.id);
       const deleted = await storage.deleteProject(id);
-      
+
       if (!deleted) {
         return res.status(404).json({ error: "Project not found" });
       }
@@ -103,7 +110,7 @@ export async function registerRoutes(
       if (!req.file) {
         return res.status(400).json({ error: "No file uploaded" });
       }
-      
+
       const pdf = (pdfParse as any).default || pdfParse;
       const data = await pdf(req.file.buffer);
       res.json({ text: data.text });
@@ -117,7 +124,9 @@ export async function registerRoutes(
     try {
       const parsed = processTranscriptRequestSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ error: fromZodError(parsed.error).message });
+        return res
+          .status(400)
+          .json({ error: fromZodError(parsed.error).message });
       }
       const { transcript, fileName } = parsed.data;
 
@@ -136,7 +145,7 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
         model: "gpt-5",
         messages: [
           { role: "system", content: systemPrompt },
-          { role: "user", content: transcript }
+          { role: "user", content: transcript },
         ],
         response_format: { type: "json_object" },
         max_completion_tokens: 2048,
@@ -170,7 +179,7 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
     try {
       const id = parseInt(req.params.id);
       const minutes = await storage.getMeetingMinutes(id);
-      
+
       if (!minutes) {
         return res.status(404).json({ error: "Meeting minutes not found" });
       }
@@ -185,19 +194,21 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
 
   app.post("/api/meeting-minutes", async (req, res) => {
     try {
-      const { 
-        meetingDate, 
-        title, 
-        projectId, 
+      const {
+        meetingDate,
+        title,
+        projectId,
         projectName,
-        attendees, 
-        summary, 
+        attendees,
+        summary,
         originalTranscript,
-        attachments 
+        attachments,
       } = req.body;
 
       if (!title || !meetingDate || !summary) {
-        return res.status(400).json({ error: "Title, meeting date, and summary are required" });
+        return res
+          .status(400)
+          .json({ error: "Title, meeting date, and summary are required" });
       }
 
       const minutes = await storage.createMeetingMinutes({
@@ -222,7 +233,9 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
         }
       }
 
-      const savedAttachments = await storage.getAttachmentsByMeetingId(minutes.id);
+      const savedAttachments = await storage.getAttachmentsByMeetingId(
+        minutes.id,
+      );
       res.status(201).json({ ...minutes, attachments: savedAttachments });
     } catch (error) {
       console.error("Error creating meeting minutes:", error);
@@ -233,10 +246,13 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
   app.put("/api/meeting-minutes/:id", async (req, res) => {
     try {
       const id = parseInt(req.params.id);
-      const { meetingDate, title, projectId, projectName, attendees, summary } = req.body;
+      const { meetingDate, title, projectId, projectName, attendees, summary } =
+        req.body;
 
       if (!title || !summary) {
-        return res.status(400).json({ error: "Title and summary are required" });
+        return res
+          .status(400)
+          .json({ error: "Title and summary are required" });
       }
 
       const updated = await storage.updateMeetingMinutes(id, {
@@ -273,7 +289,8 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
         meetingDate: existing.meetingDate,
         title: existing.title,
         projectId: projectId !== undefined ? projectId : existing.projectId,
-        projectName: projectName !== undefined ? projectName : existing.projectName,
+        projectName:
+          projectName !== undefined ? projectName : existing.projectName,
         attendees: existing.attendees,
         summary: existing.summary,
       });
@@ -289,7 +306,7 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
     try {
       const id = parseInt(req.params.id);
       const deleted = await storage.deleteMeetingMinutes(id);
-      
+
       if (!deleted) {
         return res.status(404).json({ error: "Meeting minutes not found" });
       }
@@ -305,7 +322,8 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
   app.get("/api/attachments/:meetingMinutesId", async (req, res) => {
     try {
       const meetingMinutesId = parseInt(req.params.meetingMinutesId);
-      const attachments = await storage.getAttachmentsByMeetingId(meetingMinutesId);
+      const attachments =
+        await storage.getAttachmentsByMeetingId(meetingMinutesId);
       res.json(attachments);
     } catch (error) {
       console.error("Error fetching attachments:", error);
@@ -315,10 +333,13 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
 
   app.post("/api/attachments", async (req, res) => {
     try {
-      const { meetingMinutesId, fileName, fileType, fileUrl, fileSize } = req.body;
+      const { meetingMinutesId, fileName, fileType, fileUrl, fileSize } =
+        req.body;
 
       if (!meetingMinutesId || !fileName || !fileType) {
-        return res.status(400).json({ error: "meetingMinutesId, fileName, and fileType are required" });
+        return res.status(400).json({
+          error: "meetingMinutesId, fileName, and fileType are required",
+        });
       }
 
       const attachment = await storage.createAttachment({
@@ -336,40 +357,101 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
     }
   });
 
-  app.post("/api/attachments/upload", upload.single("file"), async (req: any, res) => {
-    try {
-      const file = req.file;
-      const meetingMinutesId = parseInt(req.body.meetingMinutesId);
+  app.post(
+    "/api/attachments/upload",
+    upload.single("file"),
+    async (req: any, res) => {
+      try {
+        const file = req.file;
+        const meetingMinutesId = parseInt(req.body.meetingMinutesId);
 
-      if (!file || !meetingMinutesId) {
-        return res.status(400).json({ error: "Se requiere un archivo y meetingMinutesId" });
+        if (!file || !meetingMinutesId) {
+          return res
+            .status(400)
+            .json({ error: "Se requiere un archivo y meetingMinutesId" });
+        }
+
+        const minute = await storage.getMeetingMinutes(meetingMinutesId);
+        if (!minute) {
+          return res.status(404).json({ error: "Minuta no encontrada" });
+        }
+
+        const isImage = file.mimetype.startsWith("image/");
+        const fileType = isImage ? "image" : "file";
+
+        const base64Data = file.buffer.toString("base64");
+        const dataUrl = `data:${file.mimetype};base64,${base64Data}`;
+
+        const attachment = await storage.createAttachment({
+          meetingMinutesId,
+          fileName: file.originalname,
+          fileType,
+          fileUrl: dataUrl,
+          fileSize: file.size,
+        });
+
+        res.status(201).json(attachment);
+      } catch (error) {
+        console.error("Error uploading attachment:", error);
+        res.status(500).json({ error: "Error al subir el archivo" });
       }
+    },
+  );
 
-      const minute = await storage.getMeetingMinutes(meetingMinutesId);
-      if (!minute) {
-        return res.status(404).json({ error: "Minuta no encontrada" });
+  app.post(
+    "/api/attachments/upload-multi",
+    upload.array("files", 10),
+    async (req: any, res) => {
+      try {
+        const files = req.files as any[] | undefined;
+        const meetingMinutesIdRaw = req.body?.meetingMinutesId;
+        const meetingMinutesId =
+          typeof meetingMinutesIdRaw === "string"
+            ? Number.parseInt(meetingMinutesIdRaw, 10)
+            : Number(meetingMinutesIdRaw);
+
+        if (!files || files.length === 0) {
+          return res.status(400).json({ error: "Se requieren archivos" });
+        }
+
+        if (!Number.isFinite(meetingMinutesId) || meetingMinutesId <= 0) {
+          return res.status(400).json({ error: "meetingMinutesId invalido" });
+        }
+
+        const minute = await storage.getMeetingMinutes(meetingMinutesId);
+        if (!minute) {
+          return res.status(404).json({ error: "Minuta no encontrada" });
+        }
+
+        const createdAttachments = [];
+
+        for (const file of files) {
+          const isImage =
+            typeof file.mimetype === "string" &&
+            file.mimetype.startsWith("image/");
+          const fileType = isImage ? "image" : "file";
+
+          const base64Data = Buffer.from(file.buffer).toString("base64");
+          const dataUrl = `data:${file.mimetype};base64,${base64Data}`;
+
+          const attachment = await storage.createAttachment({
+            meetingMinutesId,
+            fileName: file.originalname,
+            fileType,
+            fileUrl: dataUrl,
+            fileSize: file.size,
+          });
+
+          createdAttachments.push(attachment);
+        }
+
+        res.status(201).json(createdAttachments);
+      } catch (error) {
+        console.error("Error uploading attachments (multi):", error);
+        res.status(500).json({ error: "Error al subir los archivos" });
       }
-
-      const isImage = file.mimetype.startsWith("image/");
-      const fileType = isImage ? "image" : "file";
-      
-      const base64Data = file.buffer.toString("base64");
-      const dataUrl = `data:${file.mimetype};base64,${base64Data}`;
-
-      const attachment = await storage.createAttachment({
-        meetingMinutesId,
-        fileName: file.originalname,
-        fileType,
-        fileUrl: dataUrl,
-        fileSize: file.size,
-      });
-
-      res.status(201).json(attachment);
-    } catch (error) {
-      console.error("Error uploading attachment:", error);
-      res.status(500).json({ error: "Error al subir el archivo" });
-    }
-  });
+    },
+  );
 
   app.patch("/api/attachments/:id", async (req, res) => {
     try {
@@ -380,8 +462,10 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
         return res.status(400).json({ error: "fileName is required" });
       }
 
-      const updated = await storage.updateAttachment(id, { fileName: fileName.trim() });
-      
+      const updated = await storage.updateAttachment(id, {
+        fileName: fileName.trim(),
+      });
+
       if (!updated) {
         return res.status(404).json({ error: "Attachment not found" });
       }
@@ -407,13 +491,19 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
   app.post("/api/attachments/download-zip", async (req, res) => {
     try {
       const { ids } = req.body;
-      
+
       if (!ids || !Array.isArray(ids) || ids.length === 0) {
-        return res.status(400).json({ error: "No meeting minutes IDs provided" });
+        return res
+          .status(400)
+          .json({ error: "No meeting minutes IDs provided" });
       }
 
-      const allAttachments: { fileName: string; fileUrl: string | null; fileType: string }[] = [];
-      
+      const allAttachments: {
+        fileName: string;
+        fileUrl: string | null;
+        fileType: string;
+      }[] = [];
+
       for (const id of ids) {
         const attachments = await storage.getAttachmentsByMeetingId(id);
         for (const att of attachments) {
@@ -428,17 +518,19 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
       }
 
       if (allAttachments.length === 0) {
-        return res.status(404).json({ error: "No hay archivos para descargar" });
+        return res
+          .status(404)
+          .json({ error: "No hay archivos para descargar" });
       }
 
       res.setHeader("Content-Type", "application/zip");
       res.setHeader(
         "Content-Disposition",
-        `attachment; filename="archivos-adjuntos-${new Date().toISOString().split("T")[0]}.zip"`
+        `attachment; filename="archivos-adjuntos-${new Date().toISOString().split("T")[0]}.zip"`,
       );
 
       const archive = archiver("zip", { zlib: { level: 9 } });
-      
+
       archive.on("error", (err) => {
         console.error("Archiver error:", err);
         res.status(500).end();
@@ -479,13 +571,15 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
   app.post("/api/meeting-minutes/export/excel", async (req, res) => {
     try {
       const { ids } = req.body;
-      
+
       if (!ids || !Array.isArray(ids) || ids.length === 0) {
-        return res.status(400).json({ error: "No meeting minutes IDs provided" });
+        return res
+          .status(400)
+          .json({ error: "No meeting minutes IDs provided" });
       }
 
       const allMinutes = await storage.getAllMeetingMinutes();
-      const minutesToExport = allMinutes.filter(m => ids.includes(m.id));
+      const minutesToExport = allMinutes.filter((m) => ids.includes(m.id));
 
       if (minutesToExport.length === 0) {
         return res.status(404).json({ error: "No meeting minutes found" });
@@ -523,16 +617,22 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
         });
       }
 
-      sheet.getColumn("resumen").alignment = { wrapText: true, vertical: "top" };
-      sheet.getColumn("asistentes").alignment = { wrapText: true, vertical: "top" };
+      sheet.getColumn("resumen").alignment = {
+        wrapText: true,
+        vertical: "top",
+      };
+      sheet.getColumn("asistentes").alignment = {
+        wrapText: true,
+        vertical: "top",
+      };
 
       res.setHeader(
         "Content-Type",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       );
       res.setHeader(
         "Content-Disposition",
-        `attachment; filename="minutas-${new Date().toISOString().split("T")[0]}.xlsx"`
+        `attachment; filename="minutas-${new Date().toISOString().split("T")[0]}.xlsx"`,
       );
 
       await workbook.xlsx.write(res);
@@ -547,7 +647,7 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
     try {
       const id = parseInt(req.params.id);
       const minutes = await storage.getMeetingMinutes(id);
-      
+
       if (!minutes) {
         return res.status(404).json({ error: "Meeting minutes not found" });
       }
@@ -574,28 +674,36 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
       };
 
       const rows = [
-        { 
-          field: "Fecha", 
-          value: new Date(minutes.meetingDate).toLocaleDateString("es-ES", { 
-            weekday: "long", 
-            year: "numeric", 
-            month: "long", 
-            day: "numeric" 
-          }), 
-          type: "Fecha" 
+        {
+          field: "Fecha",
+          value: new Date(minutes.meetingDate).toLocaleDateString("es-ES", {
+            weekday: "long",
+            year: "numeric",
+            month: "long",
+            day: "numeric",
+          }),
+          type: "Fecha",
         },
         { field: "Titulo", value: minutes.title, type: "Texto" },
-        { field: "Proyecto", value: minutes.projectName || "-", type: "Etiqueta" },
-        { field: "Asistentes", value: minutes.attendees.join(", ") || "-", type: "Lista" },
+        {
+          field: "Proyecto",
+          value: minutes.projectName || "-",
+          type: "Etiqueta",
+        },
+        {
+          field: "Asistentes",
+          value: minutes.attendees.join(", ") || "-",
+          type: "Lista",
+        },
         { field: "Resumen", value: minutes.summary, type: "Texto largo" },
-        { 
-          field: "Adjuntos", 
-          value: attachments.map(a => a.fileName).join(", ") || "-", 
-          type: "Archivos" 
+        {
+          field: "Adjuntos",
+          value: attachments.map((a) => a.fileName).join(", ") || "-",
+          type: "Archivos",
         },
       ];
 
-      rows.forEach(row => {
+      rows.forEach((row) => {
         sheet.addRow(row);
       });
 
@@ -608,11 +716,11 @@ Responde UNICAMENTE con el JSON, sin explicaciones adicionales.`;
 
       res.setHeader(
         "Content-Type",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       );
       res.setHeader(
         "Content-Disposition",
-        `attachment; filename="minuta-${minutes.title.replace(/\s+/g, "-")}.xlsx"`
+        `attachment; filename="minuta-${minutes.title.replace(/\s+/g, "-")}.xlsx"`,
       );
 
       await workbook.xlsx.write(res);

@@ -9,15 +9,31 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Calendar } from "@/components/ui/calendar";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { 
-  CalendarIcon, 
-  Pencil, 
-  Users, 
-  FolderOpen, 
-  FileText, 
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  CalendarIcon,
+  Pencil,
+  Users,
+  FolderOpen,
+  FileText,
   Paperclip,
   X,
   Plus,
@@ -25,7 +41,7 @@ import {
   Image,
   File,
   Loader2,
-  Check
+  Check,
 } from "lucide-react";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
@@ -39,14 +55,21 @@ interface MeetingFormProps {
   loadingProjects: boolean;
 }
 
-export function MeetingForm({ data, projects, onChange, loadingProjects }: MeetingFormProps) {
+export function MeetingForm({
+  data,
+  projects,
+  onChange,
+  loadingProjects,
+}: MeetingFormProps) {
   const { toast } = useToast();
   const [newAttendee, setNewAttendee] = useState("");
   const [newProjectName, setNewProjectName] = useState("");
   const [showAddProject, setShowAddProject] = useState(false);
   const [newLinkUrl, setNewLinkUrl] = useState("");
   const [showAddLink, setShowAddLink] = useState(false);
-  const [editingAttachmentIndex, setEditingAttachmentIndex] = useState<number | null>(null);
+  const [editingAttachmentIndex, setEditingAttachmentIndex] = useState<
+    number | null
+  >(null);
   const [editingAttachmentName, setEditingAttachmentName] = useState("");
 
   const addProjectMutation = useMutation({
@@ -76,7 +99,10 @@ export function MeetingForm({ data, projects, onChange, loadingProjects }: Meeti
   };
 
   const handleRemoveAttendee = (attendee: string) => {
-    onChange({ ...data, attendees: data.attendees.filter(a => a !== attendee) });
+    onChange({
+      ...data,
+      attendees: data.attendees.filter((a) => a !== attendee),
+    });
   };
 
   const handleAttendeeKeyDown = (e: React.KeyboardEvent) => {
@@ -90,7 +116,7 @@ export function MeetingForm({ data, projects, onChange, loadingProjects }: Meeti
     if (value === "new") {
       setShowAddProject(true);
     } else {
-      const project = projects.find(p => p.id.toString() === value);
+      const project = projects.find((p) => p.id.toString() === value);
       if (project) {
         onChange({ ...data, projectId: project.id, projectName: project.name });
       }
@@ -105,26 +131,42 @@ export function MeetingForm({ data, projects, onChange, loadingProjects }: Meeti
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (!files) return;
+    if (!files || files.length === 0) return;
 
     const remaining = 10 - data.attachments.length;
     const filesToAdd = Array.from(files).slice(0, remaining);
 
-    const newAttachments: AttachmentData[] = filesToAdd.map(file => ({
+    const newAttachments: AttachmentData[] = filesToAdd.map((file) => ({
       fileName: file.name,
       fileType: file.type.startsWith("image/") ? "image" : "file",
       fileSize: file.size,
       file,
     }));
 
-    onChange({ ...data, attachments: [...data.attachments, ...newAttachments] });
+    if (newAttachments.length > 0) {
+      onChange({
+        ...data,
+        attachments: [...data.attachments, ...newAttachments],
+      });
+      newAttachments.forEach((att) => {
+        toast({
+          title: "Archivo agregado",
+          description: `${att.fileName} listo para subir al guardar.`,
+        });
+      });
+    }
+
     e.target.value = "";
   };
 
   const handleAddLink = () => {
     if (newLinkUrl.trim() && data.attachments.length < 10) {
       try {
-        const url = new URL(newLinkUrl.trim().startsWith("http") ? newLinkUrl.trim() : `https://${newLinkUrl.trim()}`);
+        const url = new URL(
+          newLinkUrl.trim().startsWith("http")
+            ? newLinkUrl.trim()
+            : `https://${newLinkUrl.trim()}`,
+        );
         const attachment: AttachmentData = {
           fileName: url.hostname,
           fileType: "link",
@@ -136,7 +178,8 @@ export function MeetingForm({ data, projects, onChange, loadingProjects }: Meeti
       } catch {
         toast({
           title: "URL invalida",
-          description: "Por favor ingresa una URL valida (ej: https://ejemplo.com)",
+          description:
+            "Por favor ingresa una URL valida (ej: https://ejemplo.com)",
           variant: "destructive",
         });
       }
@@ -173,9 +216,12 @@ export function MeetingForm({ data, projects, onChange, loadingProjects }: Meeti
 
   const getAttachmentIcon = (type: string) => {
     switch (type) {
-      case "image": return <Image className="h-4 w-4" />;
-      case "link": return <LinkIcon className="h-4 w-4" />;
-      default: return <File className="h-4 w-4" />;
+      case "image":
+        return <Image className="h-4 w-4" />;
+      case "link":
+        return <LinkIcon className="h-4 w-4" />;
+      default:
+        return <File className="h-4 w-4" />;
     }
   };
 
@@ -234,10 +280,14 @@ export function MeetingForm({ data, projects, onChange, loadingProjects }: Meeti
                 onValueChange={handleProjectChange}
               >
                 <SelectTrigger data-testid="select-project">
-                  <SelectValue placeholder={loadingProjects ? "Cargando..." : "Seleccionar proyecto"} />
+                  <SelectValue
+                    placeholder={
+                      loadingProjects ? "Cargando..." : "Seleccionar proyecto"
+                    }
+                  />
                 </SelectTrigger>
                 <SelectContent>
-                  {projects.map(project => (
+                  {projects.map((project) => (
                     <SelectItem key={project.id} value={project.id.toString()}>
                       {project.name}
                     </SelectItem>
@@ -267,12 +317,17 @@ export function MeetingForm({ data, projects, onChange, loadingProjects }: Meeti
                     />
                   </div>
                   <div className="flex justify-end gap-2">
-                    <Button variant="outline" onClick={() => setShowAddProject(false)}>
+                    <Button
+                      variant="outline"
+                      onClick={() => setShowAddProject(false)}
+                    >
                       Cancelar
                     </Button>
-                    <Button 
+                    <Button
                       onClick={handleAddProject}
-                      disabled={!newProjectName.trim() || addProjectMutation.isPending}
+                      disabled={
+                        !newProjectName.trim() || addProjectMutation.isPending
+                      }
                       data-testid="button-save-project"
                     >
                       {addProjectMutation.isPending && (
@@ -322,8 +377,8 @@ export function MeetingForm({ data, projects, onChange, loadingProjects }: Meeti
         <CardContent className="space-y-3">
           <div className="flex flex-wrap gap-2">
             {data.attendees.map((attendee, index) => (
-              <Badge 
-                key={index} 
+              <Badge
+                key={index}
                 variant="secondary"
                 className="pl-3 pr-1 py-1.5 gap-1"
               >
@@ -338,7 +393,7 @@ export function MeetingForm({ data, projects, onChange, loadingProjects }: Meeti
               </Badge>
             ))}
           </div>
-          
+
           <div className="flex gap-2">
             <Input
               value={newAttendee}
@@ -348,8 +403,8 @@ export function MeetingForm({ data, projects, onChange, loadingProjects }: Meeti
               className="flex-1"
               data-testid="input-new-attendee"
             />
-            <Button 
-              variant="outline" 
+            <Button
+              variant="outline"
               onClick={handleAddAttendee}
               disabled={!newAttendee.trim()}
               data-testid="button-add-attendee"
@@ -393,9 +448,7 @@ export function MeetingForm({ data, projects, onChange, loadingProjects }: Meeti
               <Paperclip className="h-4 w-4 text-muted-foreground" />
               Archivos Adjuntos
             </CardTitle>
-            <Badge variant="outline">
-              {data.attachments.length}/10
-            </Badge>
+            <Badge variant="outline">{data.attachments.length}/10</Badge>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -413,9 +466,13 @@ export function MeetingForm({ data, projects, onChange, loadingProjects }: Meeti
                     <div className="flex-1 min-w-0 flex items-center gap-1">
                       <Input
                         value={editingAttachmentName}
-                        onChange={(e) => setEditingAttachmentName(e.target.value)}
+                        onChange={(e) =>
+                          setEditingAttachmentName(e.target.value)
+                        }
                         className="h-7 text-sm flex-1"
-                        onKeyDown={(e) => e.key === "Enter" && handleSaveAttachmentName()}
+                        onKeyDown={(e) =>
+                          e.key === "Enter" && handleSaveAttachmentName()
+                        }
                         data-testid={`input-edit-attachment-name-${index}`}
                       />
                       <Button
@@ -479,8 +536,8 @@ export function MeetingForm({ data, projects, onChange, loadingProjects }: Meeti
                 disabled={data.attachments.length >= 10}
                 data-testid="input-attachment-file"
               />
-              <Button 
-                variant="outline" 
+              <Button
+                variant="outline"
                 disabled={data.attachments.length >= 10}
                 type="button"
               >
@@ -491,7 +548,7 @@ export function MeetingForm({ data, projects, onChange, loadingProjects }: Meeti
 
             <Dialog open={showAddLink} onOpenChange={setShowAddLink}>
               <DialogTrigger asChild>
-                <Button 
+                <Button
                   variant="outline"
                   disabled={data.attachments.length >= 10}
                   data-testid="button-add-link"
@@ -517,10 +574,13 @@ export function MeetingForm({ data, projects, onChange, loadingProjects }: Meeti
                     />
                   </div>
                   <div className="flex justify-end gap-2">
-                    <Button variant="outline" onClick={() => setShowAddLink(false)}>
+                    <Button
+                      variant="outline"
+                      onClick={() => setShowAddLink(false)}
+                    >
                       Cancelar
                     </Button>
-                    <Button 
+                    <Button
                       onClick={handleAddLink}
                       disabled={!newLinkUrl.trim()}
                       data-testid="button-save-link"
